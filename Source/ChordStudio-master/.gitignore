@@ -1,0 +1,71 @@
+build/
+build-*/
+cmake-build-*/
+.vs/
+out/
+# Release-workflow outputs: the built installer/VST3 zip and downloaded prereqs.
+dist/
+installer/prereqs/
+*.user
+*.suo
+.DS_Store
+node_modules/
+webui/dist/
+webui/coverage/
+# Freshness stamps CMake writes next to each Vite project's sources when it
+# rebuilds dist/ at configure time (see the CMakeLists web UI blocks).
+.dist-stamp
+# Playwright E2E output.
+webui/e2e/artifacts/
+webui/test-results/
+webui/playwright-report/
+# Per-lane timings written by scripts/run-tests.ps1. Regenerated on every run;
+# the numbers that matter for a change belong in the run's step summary, not
+# in the tree. Keep the checked-in reports/ audits, drop the live JSON.
+reports/test-run.json
+*.tsbuildinfo
+*.o
+*.obj
+
+# Stray FUSE/editor lock artifacts (.fuse_hidden*, plus the odd
+# .fuse_hidden<id> file a network/virtual filesystem leaves behind).
+.fuse_hidden*
+
+# overlay-fx lives in this repo (vendored 2026-10-06). Its old nested .git is kept
+# outside the tree in _to_delete/overlay-fx.git.bak. Build output, node_modules and
+# the generated UI bundle are ignored by plugins/overlay-fx/.gitignore.
+
+# Scratch files the test suites write into the working directory. They clean up
+# after themselves, but std::remove fails on read-only or locked checkouts, so
+# keep them out of the tree either way.
+chordstudio_test.mid
+chordstudio_scales_test.csv
+chordstudio_styles_test.csv
+chordstudio_writers_test.csv
+
+# Scratch that must never be committed. A bulk "Push all uncommitted changes"
+# sweep once carried ~12 MB of this into the tree: archives of a directory
+# literally named _to_delete, vendor tarballs, duplicate screenshots and a
+# coverage report describing a different codebase from a different machine.
+# None of it is source, and .gitignore is the only thing stopping the next
+# bulk commit from re-admitting it.
+_to_delete/
+Claude outputs/
+console-b-*.png
+*.patch
+*.tgz
+*.tar.gz
+*.zip
+!webui/public/**/*.zip
+*.log
+.openhub/
+# Committed coverage output described tests that no longer exist; coverage/ is
+# already ignored above, this caught a stray copy at the webui root.
+coverage-run.txt
+
+# --- added by android_audit_agent ---
+*.jks
+*.keystore
+local.properties
+keystore.properties
+.env

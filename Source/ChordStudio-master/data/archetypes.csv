@@ -1,0 +1,36 @@
+# ChordStudio progression archetypes - named loops, generic IDs (no song titles).
+#
+# Scaffold (quick win): seed templates the engine will vary. Engine seed logic
+# lands with vamp-lock + planing upgrades. Until then use as reference loops.
+#
+# Format: id,name,romans,turnaround,tempoFeel
+#   romans      ';'-separated roman numerals (engine roman spelling)
+#   turnaround  roman formula for last 2 beats (or - for vamp-lock static)
+#   tempoFeel   ballad | groove | chase
+#
+kin-turnaround,Kin Turnaround,I;iii;vi;ii;V,V9sus4-V9-I,groove
+storm-loop,Storm Loop,Imaj9;vi9;ii9;V13sus-V13,bVII13-IVmaj9-I,ballad
+philly-descent,Philly Descent,I;V7/ii;ii;V7/IV;IV;iv;I,V7-I,ballad
+gospel-lift,Gospel Lift,bVII13;IVmaj9;iv9;I,iv-bVII-I,ballad
+world-loop,World Loop,i9;bII7;i9;ii9-iv9,ii9-iv9-i9,groove
+mystic-slide,Mystic Slide,I;bVII;IV;bIII,I-bII-I,groove
+counter-bass-loop,Counter Bass Loop,Imaj9;vi9;ii9;V13sus,V13sus-V13-I,groove
+vamp-nocturne,Nocturne Vamp,m9;13sus,-,ballad
+chase-vamp,Chase Vamp,i;bVII;bVI;V,i-iv-V,chase
+mack-theme,Mack Theme,Imaj9;vi9;ii9;V13,iii-vi-ii-V,groove
+love-prelude,Love Prelude,iv9;bVII13;Imaj9,iv-bVII-I,ballad
+canon-descent,Descending Canon,I;V;vi;iii;IV;I;IV;V,V-I,ballad
+andalus-fall,Phrygian Fall,i;bVII;bVI;V,V-i,groove
+axis-loop,Four-Chord Axis,I;V;vi;IV,V-I,groove
+lament-bass,Chromatic Lament,I;V/ii;ii;V/IV;IV;iv;I,V7-I,ballad
+nocturne-vamp2,Voodoo Vamp,i9;iv9,-,groove
+
+# Gospel loops. The vamp archetypes are the point: a two-chord plagal sit and
+# the shout progression. All romans resolve in the major node set.
+gospel-vamp,Gospel Vamp,I;IV,I-IV-I,groove
+shout-progression,Shout Progression,I;bVII;IV;I,IV-I,groove
+praise-lift,Praise Lift,IV;V;I,IV-V-I,ballad
+six-eight-run,Six-Eight Run,I;vi;ii;V,I-IV-I,groove
+modulation-lift,Modulation Lift,I;IV;V;I,V-I,ballad
+quartet-shuffle,Quartet Shuffle,I;IV;I;V,IV-I,groove
+choir-vamp-sit,Choir Vamp Sit,I;I;IV;IV,-,ballad

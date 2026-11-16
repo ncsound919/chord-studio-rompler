@@ -1,0 +1,787 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  # Branch-scoped, not ref-scoped: a push to a PR branch has ref
+  # `refs/heads/<branch>` while the matching `pull_request` event has ref
+  # `refs/pull/<N>/merge`. `github.head_ref` is only set on pull_request
+  # events, so on push it falls through to `ref_name` (the bare branch name) —
+  # both events then land in `CI-<branch>` and the PR's cancel-in-progress
+  # also cancels the push twin (otherwise every PR push runs CI twice and the
+  # push half is never cancelled). In practice `push` fires before
+  # `pull_request[synchronize]`, so the twin is the one that gets cancelled;
+  # if the ordering ever flipped, the push twin would queue and run after the
+  # PR run instead (cost, not correctness). Known edge: a fork PR whose head
+  # branch shares a name with a branch in this repo shares the group.
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  # Cancel a superseded run only for pull requests (and thereby their push
+  # twins, via the shared group above). For a push to master a newer commit
+  # used to cancel the previous run mid-build, which surfaced as a red
+  # "runner received a shutdown signal" on the long TSan job even though
+  # nothing was wrong. Plain pushes run to completion; workflow_dispatch also
+  # queues rather than cancels (a manual rebuild waits behind the long jobs).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # JUCE is not vendored. Pin this to the released tag you build against
+  # locally (see Source build docs). Update it deliberately, not by drift.
+  JUCE_REF: "8.0.14"
+
+jobs:
+  # The fast, always-runnable gate: the pure-C++ core (theory, FM, drums) and
+  # the real-time snapshot handoff the audio thread depends on. No JUCE, so it
+  # builds in seconds and can run under sanitizers.
+  core:
+    name: Core tests (${{ matrix.sanitizer || 'plain' }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sanitizer: ""
+          - sanitizer: "thread"
+          - sanitizer: "address,undefined"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Build theory tests
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -ISource \
+            ${{ matrix.sanitizer && format('-fsanitize={0}', matrix.sanitizer) || '' }} \
+            -o theory-tests \
+            Source/tests/TheoryTests.cpp \
+            Source/tests/MusicalAcceptanceTests.cpp \
+            Source/audio/Loudness.cpp \
+            Source/audio/Ducker.cpp \
+            Source/audio/fm/*.cpp \
+            Source/chords/*.cpp \
+            Source/music/Melody.cpp \
+            Source/music/MidiWriter.cpp \
+            Source/music/TrackRole.cpp \
+            Source/music/ArpPattern.cpp \
+            Source/music/ArpEngine.cpp \
+            Source/music/PadPerform.cpp \
+            Source/music/ProgressionFactory.cpp \
+            Source/drums/DrumProgram.cpp \
+            Source/drums/VoiceAllocator.cpp \
+            Source/drums/StepSequencer.cpp \
+            Source/midi/MidiMapData.cpp
+
+      - name: Build audio-safety tests
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -ISource \
+            ${{ matrix.sanitizer && format('-fsanitize={0}', matrix.sanitizer) || '' }} \
+            -o audio-safety-tests Source/tests/RtPublisherTests.cpp -pthread
+
+      - name: Build MIDI tests
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -ISource \
+            ${{ matrix.sanitizer && format('-fsanitize={0}', matrix.sanitizer) || '' }} \
+            -o midi-tests \
+            Source/tests/MidiTests.cpp \
+            Source/music/MidiWriter.cpp \
+            Source/midi/MidiMapData.cpp \
+            Source/drums/VoiceAllocator.cpp
+
+      # Sanitizers need ASLR disabled on some runner kernels.
+      - name: Run theory tests
+        run: setarch -R ./theory-tests
+
+      - name: Run audio-safety tests
+        run: setarch -R ./audio-safety-tests
+
+      - name: Run MIDI tests
+        run: setarch -R ./midi-tests
+
+  webui:
+    name: Web UI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: webui
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+
+      - run: npm ci
+      - run: node ../console-ui/scripts/sync-console-ui.mjs --check
+      - run: npm run check:routes
+      - run: npm run check:agent-commands
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test:coverage
+      - run: npm run build
+
+  # The automix engine (analysis, profiles, the Overlay FX adapter and the
+  # host session builder). The webui bundles it, so it gates like the webui.
+  automix:
+    name: Automix engine
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/automix
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: packages/automix/package-lock.json
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  console-ui:
+    name: Console UI kit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: console-ui
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: console-ui/package-lock.json
+
+      - run: npm ci
+      - run: node scripts/sync-console-ui.mjs --check
+      - run: npm run typecheck
+      - run: npm test
+
+  # The Rompler's React shell is embedded into the VST3 at configure time, so
+  # its Vite build must stay green even though the plugin binary is built on
+  # Windows only.
+  rompler-webui:
+    name: Rompler web UI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: plugins/Rompler/webui
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: plugins/Rompler/webui/package-lock.json
+
+      - run: npm ci
+      - run: npm run check
+
+  # The full application: JUCE targets, the hosted-plugin graph and the drum
+  # engine. Windows because that is what ChordStudio ships on (WebView2).
+  app:
+    name: App + JUCE tests (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: ChordStudio
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_REF }}
+          path: JUCE
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ChordStudio/webui/package-lock.json
+
+      - name: Build web UI
+        working-directory: ChordStudio/webui
+        run: |
+          npm ci
+          npm run build
+
+      # JUCE's WebView2 integration needs the WebView2 SDK (WebView2.h and the
+      # static loader lib). The runner has no NuGet package installed, so fetch
+      # the pinned package and point CMake at it, per JUCE's FindWebView2.cmake
+      # (which reads JUCE_WEBVIEW2_PACKAGE_LOCATION or the local NuGet folder).
+      - name: Install WebView2 SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver  = "1.0.3485.44"
+          $root = "$env:RUNNER_TEMP\webview2"
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/$ver" -OutFile "$env:RUNNER_TEMP\webview2.zip"
+          Expand-Archive -Path "$env:RUNNER_TEMP\webview2.zip" -DestinationPath "$root\Microsoft.Web.WebView2.$ver" -Force
+          if (-not (Test-Path "$root\Microsoft.Web.WebView2.$ver\build\native\include\WebView2.h")) { throw "WebView2.h missing from package" }
+          if (-not (Test-Path "$root\Microsoft.Web.WebView2.$ver\build\native\x64\WebView2LoaderStatic.lib")) { throw "WebView2LoaderStatic.lib missing from package" }
+          "JUCE_WEBVIEW2_PACKAGE_LOCATION=$root" >> $env:GITHUB_ENV
+
+      - name: Configure
+        shell: pwsh
+        run: >
+          cmake -S ChordStudio -B build
+          -DJUCE_DIR=${{ github.workspace }}/JUCE
+          -DCHORDSTUDIO_BUILD_WEBUI=OFF
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DJUCE_WEBVIEW2_PACKAGE_LOCATION="$env:JUCE_WEBVIEW2_PACKAGE_LOCATION"
+
+      - name: Build
+        run: cmake --build build --config RelWithDebInfo --parallel
+
+      # Overlay FX (six VST3s) lives in plugins/overlay-fx and has its own
+      # CMake project. It is configured into build/overlay-fx so the pluginval
+      # step below, which globs every *.vst3 under build/, validates it too.
+      - name: Build Overlay FX web UI
+        working-directory: ChordStudio/plugins/overlay-fx/ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Overlay FX configure + build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cmake -S ChordStudio/plugins/overlay-fx -B build/overlay-fx `
+            -DJUCE_DIR=${{ github.workspace }}/JUCE `
+            -DOVERLAYFX_BUILD_WEBUI=OFF `
+            -DJUCE_WEBVIEW2_PACKAGE_LOCATION="$env:JUCE_WEBVIEW2_PACKAGE_LOCATION"
+          if ($LASTEXITCODE) { throw "overlay-fx configure failed" }
+          cmake --build build/overlay-fx --config RelWithDebInfo --parallel
+          if ($LASTEXITCODE) { throw "overlay-fx build failed" }
+
+      - name: Overlay FX tests
+        run: ctest --test-dir build/overlay-fx -C RelWithDebInfo --output-on-failure
+
+      # tests/dsp is its own project (it compiles the real processors without
+      # the editors): processors, presets, contracts, Master loudness suites.
+      - name: Overlay FX DSP + contract tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cmake -S ChordStudio/plugins/overlay-fx/tests/dsp -B build/overlay-fx-dsp -DJUCE_DIR=${{ github.workspace }}/JUCE
+          if ($LASTEXITCODE) { throw "dsp tests configure failed" }
+          cmake --build build/overlay-fx-dsp --config RelWithDebInfo --parallel
+          if ($LASTEXITCODE) { throw "dsp tests build failed" }
+          $exe = Get-ChildItem build/overlay-fx-dsp -Recurse -Filter "OverlayFxDspTests.exe" | Select-Object -First 1
+          if (-not $exe) { throw "OverlayFxDspTests.exe not found" }
+          & $exe.FullName
+          if ($LASTEXITCODE) { throw "OverlayFxDspTests exited $LASTEXITCODE" }
+
+      - name: Test
+        run: ctest --test-dir build -C RelWithDebInfo --output-on-failure
+
+      # jassert compiles out of RelWithDebInfo, so the leg above cannot see a
+      # contract violation. The engine and drum suites also run as Debug, and
+      # any JUCE assertion fails the job (a Debug ChordProjectTests once hit
+      # 252 of them and never completed).
+      - name: Debug engine tests (assertions fatal)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cmake -S ChordStudio -B build-debug -DJUCE_DIR=${{ github.workspace }}/JUCE -DCHORDSTUDIO_BUILD_WEBUI=OFF -DCHORDSTUDIO_BUILD_PLUGINS=OFF -DJUCE_WEBVIEW2_PACKAGE_LOCATION="$env:JUCE_WEBVIEW2_PACKAGE_LOCATION"
+          cmake --build build-debug --config Debug --target ChordProjectTests ChordDrumTests ChordJourneyTests --parallel
+          foreach ($name in "ChordProjectTests", "ChordDrumTests", "ChordJourneyTests") {
+            $exe = Get-ChildItem build-debug -Recurse -Filter "$name.exe" | Select-Object -First 1
+            if (-not $exe) { throw "$name.exe not found" }
+            Push-Location ChordStudio
+            $out = & $exe.FullName 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            Pop-Location
+            Write-Output $out
+            if ($code -ne 0) { throw "$name exited $code" }
+            if ($out -match "JUCE Assertion failure") { throw "$name hit JUCE assertions in Debug" }
+          }
+
+      # Host-compatibility gate: a plugin that fails basic validation isn't
+      # shippable regardless of DSP quality. Invocation follows pluginval's
+      # documented CI recipe; strictness 5 is the recognised host-compat floor
+      # (raise it once the suite is stable).
+      - name: Validate plugins (pluginval)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = "v1.0.4"
+          $sha = "C08E61CE3B96DB41636F8EC7E76F4C7E2C13EBDAC7FA1B5A1F52B4F32EC715AB"
+          Invoke-WebRequest -Uri "https://github.com/Tracktion/pluginval/releases/download/$ver/pluginval_Windows.zip" -OutFile pluginval.zip
+          $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath pluginval.zip).Hash
+          if ($actual -ne $sha) { throw "pluginval checksum mismatch: $actual" }
+          Expand-Archive -Path pluginval.zip -DestinationPath pluginval -Force
+          $exe = (Get-ChildItem pluginval -Recurse -Filter pluginval.exe | Select-Object -First 1).FullName
+          New-Item -ItemType Directory -Force -Path pluginval-logs | Out-Null
+
+          $vst3s = Get-ChildItem build -Recurse -Directory -Filter "*.vst3" |
+                   Where-Object { $_.FullName -notmatch "vst3_helper" }
+          if (-not $vst3s) { throw "No built .vst3 bundles found under build/" }
+
+          # pluginval is a GUI-subsystem binary: `& $exe` returns before the
+          # validation finishes and never sets $LASTEXITCODE, which made this
+          # step fail even when pluginval reported SUCCESS. Wait on the process
+          # and read its real exit code.
+          $failed = @()
+          foreach ($vst3 in $vst3s) {
+            Write-Host "Validating $($vst3.FullName)"
+            $pvArgs = @("--strictness-level", "5", "--validate-in-process",
+                        "--output-dir", "./pluginval-logs", "`"$($vst3.FullName)`"")
+            $proc = Start-Process -FilePath $exe -ArgumentList $pvArgs -NoNewWindow -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { $failed += $vst3.Name }
+          }
+          if ($failed.Count -gt 0) { throw "pluginval failed for: $($failed -join ', ')" }
+
+      - name: Upload pluginval logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pluginval-logs
+          path: pluginval-logs
+          if-no-files-found: ignore
+
+      # End-to-end: drive the REAL built app — Playwright attaches to its
+      # WebView2 over CDP — rather than the unit-test mock. Runs after Build so
+      # the exe and the embedded webui/dist are current.
+      #
+      # DELIBERATELY ADVISORY, not a flake we forgot about: a hosted runner has
+      # no audio or MIDI hardware, so a red run here does not reliably mean the
+      # app is broken. It is kept for the signal and the trace artifacts. The
+      # gating end-to-end check is the manual clean-VM smoke pass in
+      # docs/release-checklist.md, and the release notes say so.
+      - name: End-to-end (Playwright, real app)
+        working-directory: ChordStudio/webui
+        continue-on-error: true
+        timeout-minutes: 12
+        env:
+          CHORDSTUDIO_EXE: ${{ github.workspace }}\ChordStudio\build\ChordStudio_artefacts\RelWithDebInfo\Chord Studio.exe
+        run: npm run test:e2e
+
+      - name: Upload E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: e2e-artifacts
+          path: ChordStudio/webui/e2e/artifacts
+          if-no-files-found: ignore
+  # AddressSanitizer over the JUCE-side modules the blockers live in
+  # (AudioEngine, Track, DrumEngine, Sampler, PluginHost, PluginSlot). The Linux
+  # `core` job sanitizes the pure core; this covers the code that only builds
+  # where JUCE does. MSVC ASan is address-only (TSan has no Windows runtime), so
+  # races (B5/B9) still need a Linux-TSan follow-up.
+  sanitize:
+    name: ASan (audio/app modules, Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: ChordStudio
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_REF }}
+          path: JUCE
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ChordStudio/webui/package-lock.json
+
+      - name: Build web UI
+        working-directory: ChordStudio/webui
+        run: |
+          npm ci
+          npm run build
+
+      # The GUI app target is configured on every build, and JUCE's FindWebView2
+      # runs at configure time; install the same SDK pin as the app job.
+      - name: Install WebView2 SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver  = "1.0.3485.44"
+          $root = "$env:RUNNER_TEMP\webview2"
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/$ver" -OutFile "$env:RUNNER_TEMP\webview2.zip"
+          Expand-Archive -Path "$env:RUNNER_TEMP\webview2.zip" -DestinationPath "$root\Microsoft.Web.WebView2.$ver" -Force
+          if (-not (Test-Path "$root\Microsoft.Web.WebView2.$ver\build\native\include\WebView2.h")) { throw "WebView2.h missing from package" }
+          "JUCE_WEBVIEW2_PACKAGE_LOCATION=$root" >> $env:GITHUB_ENV
+
+      - name: Configure (ASan)
+        shell: pwsh
+        run: >
+          cmake -S ChordStudio -B build-asan
+          -DJUCE_DIR=${{ github.workspace }}/JUCE
+          -DCHORDSTUDIO_BUILD_WEBUI=OFF
+          -DCHORDSTUDIO_BUILD_PLUGINS=OFF
+          -DCHORDSTUDIO_SANITIZE=address
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DJUCE_WEBVIEW2_PACKAGE_LOCATION="$env:JUCE_WEBVIEW2_PACKAGE_LOCATION"
+
+      - name: Build sanitized tests
+        run: >
+          cmake --build build-asan --config RelWithDebInfo --parallel
+          --target ChordTheoryTests ChordDrumTests ChordProjectTests
+          ChordScannerTests ChordMidiTests ChordAudioSafetyTests ChordJourneyTests
+
+      # MSVC links the ASan runtime dynamically; put it on PATH so ctest can
+      # start the instrumented executables.
+      - name: Add ASan runtime to PATH
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -property installationPath
+          $msvc = Get-ChildItem "$vsPath\VC\Tools\MSVC" -Directory |
+                  Sort-Object Name -Descending | Select-Object -First 1
+          $asanDir = "$($msvc.FullName)\bin\Hostx64\x64"
+          if (-not (Get-ChildItem "$asanDir\clang_rt.asan_dynamic-x86_64.dll")) {
+            throw "ASan runtime not found under $asanDir"
+          }
+          $asanDir >> $env:GITHUB_PATH
+
+      - name: Test (ASan)
+        run: ctest --test-dir build-asan -C RelWithDebInfo --output-on-failure
+
+  # ThreadSanitizer over the drum engine's producer/consumer queues (B5). MSVC
+  # has no TSan runtime, so this needs Linux; the target links only
+  # juce_audio_formats/basics (no GUI/audio-device deps), which is what makes a
+  # headless TSan build possible. Gating: it reported clean on CI.
+  tsan:
+    name: TSan (drum engine, Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: ChordStudio
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_REF }}
+          path: JUCE
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ChordStudio/webui/package-lock.json
+
+      - name: Build web UI
+        working-directory: ChordStudio/webui
+        run: |
+          npm ci
+          npm run build
+
+      # JUCE's configure step builds its juceaide helper, which links
+      # juce_gui_basics and so needs the X11/freetype dev headers even though
+      # the drum test itself is headless.
+      - name: Install JUCE Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev libx11-dev libxcomposite-dev libxcursor-dev \
+            libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
+            libfreetype6-dev libfontconfig1-dev libglu1-mesa-dev
+
+      # Private-repo Linux runners are 2 vCPU / 7 GB with no swap. Two parallel
+      # TSan compiles of JUCE's gui/graphics TUs peak past that, and systemd-oomd
+      # shuts the runner down -- which surfaced as "the runner has received a
+      # shutdown signal" mid-build at 8 and 20 minutes. A swapfile gives the
+      # compiler the headroom to finish. Extracted to a composite action so the
+      # two TSan jobs cannot drift apart. Path is workspace-relative: this job
+      # checks out with `path: ChordStudio`.
+      - uses: ./ChordStudio/.github/actions/setup-swap
+
+      # The JUCE module objects dominate the sanitized build and never change
+      # between runs; ccache makes a re-run (e.g. after a hosted-runner reclaim)
+      # finish in minutes instead of recompiling everything.
+      - name: ccache
+        # Pinned by SHA (supply-chain): a moved `v1` tag could inject code into
+        # the sanitized build. This is the commit the v1 tag points at (v1.2.20);
+        # bump deliberately.
+        uses: hendrikmuhs/ccache-action@5ebbd400eff9e74630f759d94ddd7b6c26299639 # v1.2.20
+        with:
+          key: ${{ github.job }}
+          # 5G (the action's default), not 2G: JUCE gui/graphics/audio TUs under
+          # -fsanitize=thread -g -O1 are bloated, and a 2G local cache is
+          # plausibly smaller than one full TSan object set, forcing eviction
+          # and near-zero hit rates on re-runs. (This is `ccache -M` — the local
+          # cache — not the 10 GB GitHub cache quota.)
+          max-size: 5G
+
+      - name: Configure (TSan)
+        run: >
+          cmake -S ChordStudio -B build-tsan
+          -DJUCE_DIR=${{ github.workspace }}/JUCE
+          -DCHORDSTUDIO_BUILD_WEBUI=OFF
+          -DCHORDSTUDIO_BUILD_PLUGINS=OFF
+          -DCHORDSTUDIO_SANITIZE=thread
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      # --parallel 2, not bare --parallel: the private-repo runner is 2 vCPU /
+      # 7.8 GB, and an unqualified --parallel has the toolchain fan out far past
+      # that, so the heavy sanitized compiles peak over RAM and the host stops
+      # the runner mid-build.
+      - name: Build drum tests (TSan)
+        run: cmake --build build-tsan --config RelWithDebInfo --target ChordDrumTests --parallel 2
+
+      - name: ccache stats
+        # success() || failure(), not always(): stats are diagnostics for
+        # failed and successful builds alike, but must not run when the job is
+        # being cancelled (always() would delay the cancel).
+        if: success() || failure()
+        run: ccache --show-stats
+
+      - name: Run drum tests (TSan)
+        run: |
+          exe=$(find build-tsan -name ChordDrumTests -type f -executable | head -n 1)
+          test -n "$exe" || { echo "ChordDrumTests not found"; exit 1; }
+          # Sanitizers need ASLR disabled on some runner kernels (see core job).
+          setarch -R "$exe"
+
+  # TSan over the audio engine's plugin-state path (B9): ChordProjectTests
+  # exercises AudioEngine/Track/PluginSlot, but links juce_audio_utils, so the
+  # runner needs JUCE's Linux GUI dependencies too. Gating: this job gates B9;
+  # do not restore continue-on-error. (The job has no continue-on-error; an
+  # earlier comment here claimed otherwise and was stale.) If it proves flaky
+  # rather than finding real races, fix the flake -- do not quietly restore
+  # continue-on-error.
+  tsan-app:
+    name: TSan (audio engine, Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: ChordStudio
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_REF }}
+          path: JUCE
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ChordStudio/webui/package-lock.json
+
+      - name: Build web UI
+        working-directory: ChordStudio/webui
+        run: |
+          npm ci
+          npm run build
+
+      # juce_audio_utils pulls juce_audio_processors -> juce_gui_extra ->
+      # juce_gui_basics; these are the standard JUCE Linux build deps
+      # (libwebkit2gtk satisfies gui_extra's WebBrowserComponent).
+      - name: Install JUCE Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev libjack-jackd2-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev \
+            libfreetype6-dev libfontconfig1-dev libglu1-mesa-dev \
+            libwebkit2gtk-4.1-dev
+
+      # Private-repo Linux runners are 2 vCPU / 7 GB with no swap. Two parallel
+      # TSan compiles of JUCE's gui/graphics TUs peak past that, and systemd-oomd
+      # shuts the runner down -- which surfaced as "the runner has received a
+      # shutdown signal" mid-build at 8 and 20 minutes. A swapfile gives the
+      # compiler the headroom to finish. Extracted to a composite action so the
+      # two TSan jobs cannot drift apart. Path is workspace-relative: this job
+      # checks out with `path: ChordStudio`.
+      - uses: ./ChordStudio/.github/actions/setup-swap
+
+      # The JUCE module objects dominate the sanitized build and never change
+      # between runs; ccache makes a re-run (e.g. after a hosted-runner reclaim)
+      # finish in minutes instead of recompiling everything.
+      - name: ccache
+        # Pinned by SHA (supply-chain): a moved `v1` tag could inject code into
+        # the sanitized build. This is the commit the v1 tag points at (v1.2.20);
+        # bump deliberately.
+        uses: hendrikmuhs/ccache-action@5ebbd400eff9e74630f759d94ddd7b6c26299639 # v1.2.20
+        with:
+          key: ${{ github.job }}
+          # 5G, not 2G — same rationale as the `tsan` job: a single TSan object
+          # set can exceed 2G, which would thrash the local cache on re-runs.
+          max-size: 5G
+
+      - name: Configure (TSan)
+        run: >
+          cmake -S ChordStudio -B build-tsan
+          -DJUCE_DIR=${{ github.workspace }}/JUCE
+          -DCHORDSTUDIO_BUILD_WEBUI=OFF
+          -DCHORDSTUDIO_BUILD_PLUGINS=OFF
+          -DCHORDSTUDIO_SANITIZE=thread
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      # --parallel 2, not bare --parallel: the private-repo runner is 2 vCPU /
+      # 7.8 GB, and an unqualified --parallel has the toolchain fan out far past
+      # that, so the heavy sanitized compiles peak over RAM and the host stops
+      # the runner mid-build.
+      - name: Build audio engine tests (TSan)
+        run: cmake --build build-tsan --config RelWithDebInfo --target ChordProjectTests ChordJourneyTests --parallel 2
+
+      - name: ccache stats
+        # success() || failure(), not always(): stats are diagnostics for
+        # failed and successful builds alike, but must not run when the job is
+        # being cancelled (always() would delay the cancel).
+        if: success() || failure()
+        run: ccache --show-stats
+
+      - name: Run audio engine tests (TSan)
+        run: |
+          exe=$(find build-tsan -name ChordProjectTests -type f -executable | head -n 1)
+          test -n "$exe" || { echo "ChordProjectTests not found"; exit 1; }
+          setarch -R "$exe"
+
+      # J11 edits the kit, pattern, mixer and song from the UI thread while a
+      # second thread runs the device callback; J9 hits pads from a "MIDI
+      # thread". Under TSan these are the live-performance race checks.
+      - name: Run live-editing journeys (TSan)
+        working-directory: ChordStudio
+        run: |
+          exe=$(find ../build-tsan -name ChordJourneyTests -type f -executable | head -n 1)
+          test -n "$exe" || { echo "ChordJourneyTests not found"; exit 1; }
+          JOURNEY=J11 setarch -R "$exe"
+          JOURNEY=J9 setarch -R "$exe"
+
+  # The counter/timer run over every lane, so one PR check answers "did it pass
+  # and where did the time go" instead of four jobs each reporting a bare exit
+  # code. The lanes themselves are already covered above (core, webui, automix,
+  # console-ui, app); this job does not re-test them on Linux -- it runs the
+  # runner on Windows against the same matrix the developer runs locally, and
+  # publishes the per-lane timings as a step summary.
+  #
+  # It is deliberately `continue-on-error: true`. This is a reporting and
+  # timing job: a red test here is always a red test in the gating job above,
+  # and duplicating the gate would only add a second place to look. Treat a
+  # failure here as "the summary is missing", not as a new gate.
+  test-timings:
+    name: Test timings (summary)
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: ChordStudio
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_REF }}
+          path: JUCE
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            ChordStudio/webui/package-lock.json
+            ChordStudio/packages/automix/package-lock.json
+            ChordStudio/console-ui/package-lock.json
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($p in "webui", "packages/automix", "console-ui") {
+            Push-Location "ChordStudio/$p"
+            npm ci
+            Pop-Location
+          }
+
+      # JUCE's FindWebView2 runs at configure time and the runner has no NuGet
+      # package installed; fetch the same pin the app job uses.
+      - name: Install WebView2 SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver  = "1.0.3485.44"
+          $root = "$env:RUNNER_TEMP\webview2"
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/$ver" -OutFile "$env:RUNNER_TEMP\webview2.zip"
+          Expand-Archive -Path "$env:RUNNER_TEMP\webview2.zip" -DestinationPath "$root\Microsoft.Web.WebView2.$ver" -Force
+          "JUCE_WEBVIEW2_PACKAGE_LOCATION=$root" >> $env:GITHUB_ENV
+
+      - name: Configure
+        shell: pwsh
+        run: >
+          cmake -S ChordStudio -B ChordStudio/build-local
+          -DJUCE_DIR=${{ github.workspace }}/JUCE
+          -DCHORDSTUDIO_BUILD_WEBUI=OFF
+          -DCHORDSTUDIO_BUILD_PLUGINS=OFF
+          -DCMAKE_BUILD_TYPE=Release
+          -DJUCE_WEBVIEW2_PACKAGE_LOCATION="$env:JUCE_WEBVIEW2_PACKAGE_LOCATION"
+
+      - name: Run all lanes (step counter + per-lane timer)
+        shell: pwsh
+        run: ./scripts/run-tests.ps1 -BuildDir build-local -Config Release
+
+      - name: Publish lane timings
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $report = "ChordStudio/reports/test-run.json"
+          if (-not (Test-Path $report)) {
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Test timings`n`nNo report produced - the runner failed before writing one."
+            exit 0
+          }
+          $r = Get-Content $report -Raw | ConvertFrom-Json
+          $rows = @("| lane | result | seconds |", "|---|---|---|")
+          foreach ($l in $r.lanes) {
+            $rows += "| ``$($l.lane)`` | $(if ($l.ok) { 'pass' } else { '**FAIL**' }) | $($l.seconds)s |"
+          }
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value @(
+            "### Test lane timings",
+            "",
+            "Total $([math]::Round($r.totalSeconds, 1))s, $($r.passed)/$($r.total) lanes passed.",
+            "",
+            ($rows -join "`n")
+          )
+
+      - name: Upload timing report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-timings
+          path: ChordStudio/reports/test-run.json
+          if-no-files-found: ignore
+
+  # Cheap guard so the two version strings can't drift. CMake is the source of
+  # truth; the installer and release artefacts are named from it.
+  meta:
+    name: Version single-source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: CMake and webui versions agree
+        run: |
+          cmake_ver="$(sed -n 's/^project(ChordStudio VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          pkg_ver="$(node -p "require('./webui/package.json').version")"
+          echo "CMake=$cmake_ver webui=$pkg_ver"
+          test -n "$cmake_ver" && test "$cmake_ver" = "$pkg_ver"

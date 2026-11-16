@@ -1,0 +1,18 @@
+name: "Add swap"
+description: >
+  Replace the runner's swap with a 4G swapfile so memory-heavy sanitized
+  compiles (TSan on 2 vCPU / 7 GB runners) have the headroom to finish.
+
+runs:
+  using: "composite"
+  steps:
+    - name: Add swap
+      shell: bash
+      run: |
+        sudo swapoff -a || true
+        sudo rm -f /swapfile
+        sudo fallocate -l 4G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=4096
+        sudo chmod 600 /swapfile
+        sudo mkswap /swapfile
+        sudo swapon /swapfile
+        free -h

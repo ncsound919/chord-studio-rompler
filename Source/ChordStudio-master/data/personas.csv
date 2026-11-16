@@ -1,0 +1,38 @@
+﻿# ChordStudio player personas - Keys+Bass+Guitar touch (generic IDs, no real names).
+#
+# SCaffold (quick win): documents the mix-and-match contract. Engine wiring
+# (PlayerPersona struct in Source/chords) lands after the core upgrades.
+# Until then each persona maps to existing knobs: voicing + swing + tempo feel.
+#
+# Format (8 fields, plus 1 optional):
+#   id,name,instrument,voicing,swing,tempoFeel,density,note[,motion]
+#   instrument  keys | bass | guitar
+#   voicing     close | drop2 | drop3 | rootless | spread
+#   tempoFeel   laidback | pocket | driving
+#   density     sparse | medium | dense
+#   motion      bass only: pocket | pedal | walk | counterpoint (default pocket)
+#
+counterpoint-pocket,Counterpoint Pocket Bass,bass,close,0.04,pocket,medium,harmonic counter-melody octave pops chromatic approaches,counterpoint
+pocket-root,Pocket Root Bass,bass,close,0.02,pocket,sparse,root fifth octave syncopated rests,pocket
+pedal-preach,Pedal Point Bass,bass,close,0.0,pocket,sparse,pedal under changing upper chords,pedal
+walk-talk,Walking Talk Bass,bass,close,0.06,pocket,dense,quarter-note walk chromatic approaches,walk
+velvet-hammer,Velvet Hammer Keys,keys,close,0.02,pocket,medium,gospel block anticipations
+smoked-glass,Smoked Glass Keys,keys,rootless,0.10,laidback,medium,wide spread 9-11-13 laid-back
+ink-minimal,Ink Minimal Keys,keys,rootless,0.03,pocket,sparse,2-3 note shells space tritone lean
+mu-polish,Mu Polish Keys,keys,drop2,0.0,pocket,medium,tight studio add9 maj9 diatonic
+rhodes-bed,Rhodes Bed Keys,keys,close,0.02,laidback,medium,whole-note pads circular soul
+dusty-rhodes,Dusty Rhodes Keys,keys,close,0.10,laidback,medium,4-note 7-9 planing boom-bap
+wah-pocket,Wah Pocket Guitar,guitar,close,0.06,driving,dense,16th muted shells backbeat
+finger-silk,Finger Silk Guitar,guitar,spread,0.02,laidback,sparse,arpeggiated 9-11 across bar
+chank-chorus,Chank Chorus Guitar,guitar,close,0.04,driving,medium,disco octave stab turnaround
+mack-wah,Mack Wah Guitar,guitar,close,0.04,pocket,medium,conga-locked wah + clavinet comp
+velvet-strum,Velvet Strum Guitar,guitar,drop2,0.0,pocket,sparse,fingerpicked message-soul arps
+
+# Gospel touches. B3 organ and gospel bass carry the tradition; the sextet
+# voice persona is the a cappella jazz cluster.
+shout-b3,Shout B3 Organ,keys,drop2,0.05,driving,dense,organ runs and shout stabs
+gospel-pad,Gospel Choir Pad,keys,close,0.03,pocket,medium,sustained choir-bed voicings
+sextet-voices,Sextet Voices,keys,rootless,0.10,laidback,medium,six-part close jazz cluster
+running-bass-68,Running 6/8 Bass,bass,close,0.06,driving,dense,6/8 running eighth-note gospel bass,walk
+gospel-pocket-bass,Gospel Pocket Bass,bass,close,0.04,pocket,medium,syncopated roots and fills,counterpoint
+falsetto-lead-top,Falsetto Lead Top,guitar,spread,0.08,pocket,sparse,quartet top-voice shell

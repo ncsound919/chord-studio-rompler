@@ -1,0 +1,11 @@
+{
+  "_note": "Maps every HeadlessBridge command id to the routes[] entry it reimplements, or to null when it is genuinely new. check-agent-commands.mjs fails if a command has no row here, or if a row points at a route that no longer exists in MainComponent_Bridge.cpp. This is what stops the dispatcher and routes[] drifting apart silently.",
+  "map": {
+    "session.prepare": null,
+    "session.sequence_summary": null,
+    "gen.regenerate": null,
+    "io.export_midi": "exportMidi",
+    "io.render_wav": "renderWav",
+    "io.export_stems": "exportStems"
+  }
+}

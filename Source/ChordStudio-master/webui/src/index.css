@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --color-studio-950: #08080b;
+  --color-studio-900: #0d0d11;
+  --color-studio-850: #121217;
+  --color-studio-800: #17171d;
+  --color-studio-700: #21212a;
+  --color-studio-600: #2c2c37;
+  --color-amber-glow: #ff8a00;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/*
+ * One focus treatment for every focusable element in the app. Most of the
+ * controls here are bespoke <button>s rather than shared primitives, so a
+ * per-component utility class was never going to cover them -- keyboard users
+ * got the browser default, which is all but invisible on this background.
+ * `:focus-visible` keeps it off mouse clicks, and `outline` follows the
+ * element's border-radius, so rounded controls stay rounded.
+ */
+:focus-visible {
+  outline: 2px solid var(--color-amber-glow);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-studio-950);
+  color: #e6e6ec;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2c2c37;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3d3d4b;
+  background-clip: content-box;
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: #21212a;
+}
+
+/* The element-type selector above would otherwise win over the global
+   :focus-visible rule, silently opting range inputs out of the focus ring.
+   Keep an explicit keyboard-focus style so sliders stay reachable. */
+input[type="range"]:focus-visible {
+  outline: 2px solid var(--color-amber-glow);
+  outline-offset: 4px;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--color-amber-glow);
+  cursor: pointer;
+  box-shadow: 0 0 0 4px rgba(255, 138, 0, 0.16);
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  box-shadow: 0 0 0 6px rgba(255, 138, 0, 0.22);
+}
+
+select option {
+  background: #17171d;
+  color: #e6e6ec;
+}

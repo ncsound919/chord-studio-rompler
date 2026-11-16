@@ -1,0 +1,24 @@
+# Build output
+build/
+out/
+*.user
+*.vs/
+.vs/
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Editors
+.vscode/
+.idea/
+
+# JUCE / CMake
+CMakeUserPresets.json
+
+# Web UI
+node_modules/
+ui/dist/
+ui/*.tsbuildinfo
+ui/dev-server.log

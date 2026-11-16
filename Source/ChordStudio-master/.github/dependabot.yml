@@ -1,0 +1,32 @@
+version: 2
+updates:
+  # Keep pinned GitHub Actions (checkout, setup-node, upload-artifact, the
+  # SHA-pinned ccache-action, ...) current. Pins are SHA-with-version-comment,
+  # so Dependabot updates the SHA and the trailing comment together.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  # Four npm projects with committed lockfiles. This entry was missing
+  # entirely, so `webui`, `console-ui`, `packages/automix` and the Rompler
+  # panel got no dependency updates at all while CI pinned actions to SHAs.
+  - package-ecosystem: "npm"
+    directory: "/webui"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "npm"
+    directory: "/console-ui"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "npm"
+    directory: "/packages/automix"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "npm"
+    directory: "/plugins/Rompler/webui"
+    schedule:
+      interval: "weekly"

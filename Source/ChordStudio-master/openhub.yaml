@@ -1,0 +1,200 @@
+version: 1
+
+# The audit runs on every change, and `sensitivity` decides how much prose it
+# sends to the grading model. This tree is a JUCE audio app with a real audio
+# thread: a data race or a NaN that reaches the output is a user hearing a
+# click, not a cosmetic defect. So medium -> high.
+sensitivity: high
+
+# Build output and dependency trees dominate this repo's disk (21.26 GB across
+# eight build dirs, ~10k files). OpenHub now reads the repo's own .gitignore by
+# default, and that file already names all eight (`build*/`), so the walker stops
+# at them without this list. The list is KEPT anyway, deliberately: it is the
+# belt to the .gitignore's braces. If someone edits .gitignore and drops a build
+# pattern, the audit degrades to slow rather than to walking 21 GB.
+#
+# `gitignore: false` would turn the .gitignore off. Do not — see above.
+pathFilters:
+  exclude:
+    - "build*/**"
+    - "cmake-build-*/**"
+    - "**/node_modules/**"
+    - "**/dist/**"
+    - "**/coverage/**"
+    - "**/test-results/**"
+    - "**/playwright-report/**"
+    - "**/e2e/artifacts/**"
+    - ".git/**"
+    - "installer/prereqs/**"
+    # overlay-fx is developed as its own checkout alongside the host; it is
+    # deliberately untracked here (see .gitignore).
+    - "plugins/overlay-fx/**"
+  # git_history flags any tracked file over 1 MB and advises Git LFS. That advice
+  # is unactionable for a model the app loads at runtime from /models/, so the
+  # file is declared intentional here with its reason. The rule stays ON for
+  # everything else — a 4.5 MB vendored model and a 400 MB stray dump look
+  # identical to the tool, so only this repo can tell them apart, and only by
+  # saying so.
+  allowLargeFiles:
+    - path: "webui/public/models/transformer_small.onnx"
+      reason: >
+        Runtime asset. webui/src/lib/chordseq.ts:63 loads
+        /models/transformer_small.onnx via onnxruntime-web (wasm) at startup,
+        and webui/src/data/tokenToChord.ts depends on the token vocabulary
+        baked into it, so it cannot be generated, stubbed or fetched at build
+        time without changing what the app computes. 4.5 MB is small for an
+        ML model; Git LFS would move the bytes without removing the dependency
+        and would add an LFS toolchain requirement to every clone and to CI.
+        Re-evaluate if the model grows past ~20 MB.
+
+# OpenHub's ceiling is 5 active rules and going past it is now an ERROR that
+# names the rules it dropped, rather than a warning that left them inert.
+# `name:` and `id:` are both accepted as the key; `id:` alone used to make a
+# rule vanish while the response echoed a plausible derived id.
+#
+# These five are the ones that are about code that can hurt a user. Rules about
+# hygiene that CI already gates are not here: if a rule cannot fail anything,
+# an audit slot is better spent on one that can.
+
+rules:
+  - name: audio-thread-safety
+    description: >
+      The audio callback is a real-time thread. No allocation, no lock, no
+      blocking I/O, no exception, and no unbounded loop may execute inside the
+      process-block or parameter-change path. Anything that can block belongs
+      on another thread behind the snapshot handoff the RtPublisher tests cover.
+    paths:
+      - "Source/audio/**"
+      - "Source/app/**"
+    severity: high
+
+  - name: no-nan-to-output
+    description: >
+      A NaN or infinity reaching the output buffer poisons the graph and does not
+      recover. Guard arithmetic on user- and file-derived values before they are
+      written to an audio buffer or used as a gain.
+    paths:
+      - "Source/**"
+    severity: high
+
+  - name: param-change-without-unison
+    description: >
+      Changing a parameter from a non-audio thread without going through the
+      lock-free snapshot path is a data race. Any new member touched by the
+      device callback must be published atomically.
+    paths:
+      - "Source/audio/**"
+      - "Source/app/**"
+    severity: high
+
+  - name: plugin-hosting-contract
+    description: >
+      PluginSlot/PluginHost wrap third-party DSP. Parameter identity, state
+      save/restore, and the bypass path must be honoured exactly; the
+      ChordProjectTests round-trip is the gate.
+    paths:
+      - "Source/audio/PluginHost.*"
+      - "Source/audio/PluginSlot.*"
+      - "Source/app/PluginChainController.*"
+    severity: high
+
+  - name: tests-required-for-behaviour-change
+    description: >
+      A change to engine, transport, or serialization behaviour ships with the
+      test that proves it. The suites are CTest targets (chord_theory,
+      chord_drums, chord_project, chord_scanner, chord_midi, chord_journeys)
+      plus the vitest lanes in webui, packages/automix and console-ui.
+    paths:
+      - "Source/**"
+      - "webui/src/**"
+      - "packages/automix/src/**"
+    severity: medium
+
+# Five active rules is OpenHub's ceiling. Overflow is now an error naming the
+# rules it disabled, not a warning. If a sixth is genuinely needed, set
+# `maxActiveRules: 6` here (hard max 25) — but dropping one is usually the
+# better answer, because each rule is a slot in every audit run.
+
+tools:
+  # Scorers listed here are attempted; OpenHub reports an unavailable one as
+  # unavailable with its reason rather than as a zero, so an explicit list does
+  # not manufacture a score.
+  #
+  # `typecheck` and `lint` now work on this repo: OpenHub finds all four
+  # tsconfigs (webui, packages/automix, console-ui, plugins/Rompler/webui) and
+  # the eslint config under webui/, and runs the real tool in each. Measured
+  # 2026-10-05: typecheck ok across 4/4 projects, lint ok across 1/1. Before the
+  # multi-package change both reported `unavailable` and said "no config
+  # detected" while the configs sat right there in subdirectories.
+  #
+  # The `deep` scorer (The Deep on :3100) is the whole-tree reviewer and is the
+  # expensive one -- it walks all 317 TS/JS files. It is left off the default
+  # path on purpose: on this tree it exceeds the MCP request timeout. Reach for
+  # it explicitly (`preset: deep`) or via the /audit command rather than
+  # leaving it in a lane that times out.
+  enabled:
+    - local_qa
+    - typecheck
+    - lint
+    - git_history
+  disabled:
+    - sonarqube
+    - reviewdog
+    # Unconfigured in this environment (ports 3200/3201 refuse connections).
+    # OpenHub now names the endpoint it could not reach instead of saying
+    # "fetch failed", so if these come up the reason will be legible.
+    - sca
+    - deep
+    - reporank
+    - grader
+    # Not a defect in this repo: there is no package.json or Python manifest at
+    # the root, so there is nothing for it to report. The three JS packages it
+    # would inspect are covered by `tests:` below and by CI.
+    - deps_freshness
+
+# `local_qa` is listed above, but that does NOT put it in a quick run: the
+# `enabled` list FILTERS the preset's scorers, it cannot add to them (a repo must
+# not be able to silently escalate a commit gate into the full suite). A quick
+# audit therefore runs typecheck + lint + git_history only. Ask for the tests
+# lane explicitly:
+#
+#   openhub_audit_run(target_dir: "...", scorers: ["local_qa"])
+#
+# That was "enabled but never proven to produce a finding" until now; measured
+# 2026-10-05 through the real suite, the block below produces
+# `local QA passed (webui vitest + automix vitest + console-ui vitest) 3/3` in
+# 268s — inside a 400s deadline, and impossible inside the old 60s one.
+#
+# Without this block it discovers and runs EVERY suite in the tree, which
+# includes the ~700s CTest run. Naming the lanes makes the scope explicit and
+# the result reproducible. 600s leaves room for all three vitest lanes.
+tests:
+  commands:
+    - command: npm
+      args: ["test"]
+      cwd: webui
+      label: webui vitest
+    - command: npm
+      args: ["test"]
+      cwd: packages/automix
+      label: automix vitest
+    - command: npm
+      args: ["test"]
+      cwd: console-ui
+      label: console-ui vitest
+  # The CTest suites (chord_theory, chord_drums, chord_project, chord_scanner,
+  # chord_midi, chord_journeys) are NOT listed. They run in CI, which is where a
+  # ~700s native build belongs. Listing them here would make every audit pay
+  # for a full native build to learn what CI already knows.
+  timeoutMs: 600000
+
+gate:
+  # A failed gate must mean something, so it cannot be waived by configuration.
+  alwaysPass: false
+  drafts: false
+  threshold: high
+  # The JUCE targets mean a normal change spans more than the 5000-line default
+  # only when vendored code is touched; vendored and generated trees are
+  # excluded above rather than allowed here.
+  maxChangedLines: 5000
+  ignoreLabels: []

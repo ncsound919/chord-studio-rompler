@@ -1,0 +1,22 @@
+# ChordStudio music producer skills - documented skill areas for chord generation, sound design, and music software auditing.
+#
+# Format (7 fields):
+#   id,name,category,description,keyTechniques,relatedData,complexity
+#
+#   category: keyboard | sampling | synthesis | rompler | auditing
+#   keyTechniques: comma-separated list of core techniques
+#   relatedData: references to existing CSV IDs (scales, styles, etc.)
+#   complexity: beginner | intermediate | advanced
+#
+# A skill that names an unknown category or has too few fields is
+# skipped rather than partly applied.
+
+keyboard-chords,Keyboard Playing & Chord Progression Development,keyboard,"Develop proficiency in keyboard performance and chord progression theory for music production","scale knowledge, voice leading, cadence selection, progression building","scales.csv,styles.csv",intermediate
+
+sampling-chop,Sampling & Sample Chopping,sampling,"Techniques for sampling audio sources and chopping into playable pads","slice mapping, time-stretching, pitch shifting, round-robin sequencing","data/writers.csv",advanced
+
+synth-design,Synth Sound Design,synthesis,"Designing original synthesizer sounds from oscillators to filters","oscillator types, filter design, envelope shaping, wavetable modulation","data/scales.csv",intermediate
+
+rompler-design,One-Shot Rompler Sound Design,rompler,"Designing and optimizing one-shot samples for rompler instruments","sample selection, layering, tuning, ADSR shaping","data/patches/README.txt",beginner
+
+software-auditing,Deep Music Software Auditing,auditing,"Auditing music software for stability, DSP quality, and feature completeness","binary analysis, API compliance, performance profiling, bug hunting","ROADMAP.md,CHANGELOG.md",advanced

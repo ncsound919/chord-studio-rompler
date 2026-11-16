@@ -1,0 +1,90 @@
+# Imported from danigb/music-scale (MIT). id,name,semitones
+lydian,lydian,0;2;4;6;7;9;11
+major,major,0;2;4;5;7;9;11
+mixolydian,mixolydian,0;2;4;5;7;9;10
+dorian,dorian,0;2;3;5;7;9;10
+aeolian,aeolian,0;2;3;5;7;8;10
+phrygian,phrygian,0;1;3;5;7;8;10
+locrian,locrian,0;1;3;5;6;8;10
+melodic-minor,melodic minor,0;2;3;5;7;9;11
+melodic-minor-second-mode,melodic minor second mode,0;1;3;5;7;9;10
+lydian-augmented,lydian augmented,0;2;4;6;8;9;11
+lydian-dominant,lydian dominant,0;2;4;6;7;9;10
+melodic-minor-fifth-mode,melodic minor fifth mode,0;2;4;5;7;8;10
+locrian-2,locrian #2,0;2;3;5;6;8;10
+locrian-major,locrian major,0;2;4;5;6;8;10
+altered,altered,0;1;3;4;6;8;10
+major-pentatonic,major pentatonic,0;2;4;7;9
+lydian-pentatonic,lydian pentatonic,0;4;6;7;11
+mixolydian-pentatonic,mixolydian pentatonic,0;4;5;7;10
+locrian-pentatonic,locrian pentatonic,0;3;5;6;10
+minor-pentatonic,minor pentatonic,0;3;5;7;10
+minor-six-pentatonic,minor six pentatonic,0;3;5;7;9
+minor-hexatonic,minor hexatonic,0;2;3;5;7;11
+flat-three-pentatonic,flat three pentatonic,0;2;3;7;9
+flat-six-pentatonic,flat six pentatonic,0;2;4;7;8
+major-flat-two-pentatonic,major flat two pentatonic,0;1;4;7;9
+whole-tone-pentatonic,whole tone pentatonic,0;4;6;8;10
+ionian-pentatonic,ionian pentatonic,0;4;5;7;11
+lydian-5-pentatonic,lydian #5 pentatonic,0;4;6;8;11
+lydian-dominant-pentatonic,lydian dominant pentatonic,0;4;6;7;10
+minor-7-pentatonic,minor #7 pentatonic,0;3;5;7;11
+super-locrian-pentatonic,super locrian pentatonic,0;3;4;6;10
+in-sen,in-sen,0;1;5;7;10
+iwato,iwato,0;1;5;6;10
+hirajoshi,hirajoshi,0;2;3;7;8
+kumoijoshi,kumoijoshi,0;1;5;7;8
+pelog,pelog,0;1;3;7;8
+vietnamese-1,vietnamese 1,0;3;5;7;8
+vietnamese-2,vietnamese 2,0;3;5;7;10
+prometheus,prometheus,0;2;4;6;9;10
+prometheus-neopolitan,prometheus neopolitan,0;1;4;6;9;10
+ritusen,ritusen,0;2;5;7;9
+scriabin,scriabin,0;1;4;7;9
+piongio,piongio,0;2;5;7;9;10
+major-blues,major blues,0;2;3;4;7;9
+minor-blues,minor blues,0;3;5;6;7;10
+composite-blues,composite blues,0;2;3;4;5;6;7;9;10
+augmented,augmented,0;3;4;7;8;11
+augmented-heptatonic,augmented heptatonic,0;3;4;5;7;8;11
+dorian-4,dorian #4,0;2;3;6;7;9;10
+lydian-diminished,lydian diminished,0;2;3;6;7;9;11
+whole-tone,whole tone,0;2;4;6;8;10
+leading-whole-tone,leading whole tone,0;2;4;6;8;10;11
+harmonic-minor,harmonic minor,0;2;3;5;7;8;11
+lydian-minor,lydian minor,0;2;4;6;7;8;10
+neopolitan,neopolitan,0;1;3;5;7;8;11
+neopolitan-minor,neopolitan minor,0;1;3;5;7;8;10
+neopolitan-major,neopolitan major,0;1;3;5;7;9;11
+neopolitan-major-pentatonic,neopolitan major pentatonic,0;4;5;6;10
+romanian-minor,romanian minor,0;2;3;6;7;9;10
+double-harmonic-lydian,double harmonic lydian,0;1;4;6;7;8;11
+diminished,diminished,0;2;3;5;6;8;9;11
+harmonic-major,harmonic major,0;2;4;5;7;8;11
+double-harmonic-major,double harmonic major,0;1;4;5;7;8;11
+egyptian,egyptian,0;2;5;7;10
+hungarian-minor,hungarian minor,0;2;3;6;7;8;11
+hungarian-major,hungarian major,0;3;4;6;7;9;10
+oriental,oriental,0;1;4;5;6;9;10
+spanish,spanish,0;1;4;5;7;8;10
+spanish-heptatonic,spanish heptatonic,0;1;3;4;5;7;8;10
+flamenco,flamenco,0;1;3;4;6;7;10
+balinese,balinese,0;1;3;5;7;8;11
+todi-raga,todi raga,0;1;3;6;7;8;11
+malkos-raga,malkos raga,0;3;5;8;10
+kafi-raga,kafi raga,0;3;4;5;7;9;10;11
+purvi-raga,purvi raga,0;1;4;5;6;7;8;11
+persian,persian,0;1;4;5;6;8;11
+bebop,bebop,0;2;4;5;7;9;10;11
+bebop-dominant,bebop dominant,0;2;4;5;7;9;10;11
+bebop-minor,bebop minor,0;2;3;4;5;7;9;10
+bebop-major,bebop major,0;2;4;5;7;8;9;11
+bebop-locrian,bebop locrian,0;1;3;5;6;7;8;10
+minor-bebop,minor bebop,0;2;3;5;7;8;10;11
+mystery-1,mystery #1,0;1;4;6;8;10
+enigmatic,enigmatic,0;1;4;6;8;10;11
+minor-six-diminished,minor six diminished,0;2;3;5;7;8;9;11
+ionian-augmented,ionian augmented,0;2;4;5;8;9;11
+lydian-9,lydian #9,0;1;4;6;7;9;11
+ichikosucho,ichikosucho,0;2;4;5;6;7;9;11
+six-tone-symmetric,six tone symmetric,0;1;4;5;8;9

@@ -1,0 +1,8 @@
+{
+  "targets": [
+    { "name": "overlay-fx", "dest": "../plugins/overlay-fx/ui/src/console-ui", "repo": "../plugins/overlay-fx" },
+    { "name": "chordstudio-webui", "dest": "../webui/src/console-ui" },
+    { "name": "rompler", "dest": "../plugins/Rompler/webui/src/console-ui" },
+    { "name": "vstaw-ui", "dest": "../../VST DAW/ui/src/console-ui", "repo": "../../VST DAW" }
+  ]
+}

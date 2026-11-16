@@ -1,0 +1,58 @@
+name: CI retry
+
+# A GitHub-hosted runner occasionally stops mid-job ("the runner has received a
+# shutdown signal", exit 143, or SIGKILL/OOM-killer at exit 137). That is a
+# host-side reclaim, not a code failure, and the long, memory-heavy TSan
+# audio-engine build is the usual victim. Retry the failed jobs exactly once —
+# but only when the failure actually looks like an infra reclaim. A
+# lint/typecheck/ASan assertion or a real TSan race must stay red instead of
+# burning another full ~1h build; the run_attempt guard stops this from looping
+# either way.
+#
+# If a reclaim surfaces as `conclusion == 'cancelled'` rather than `failure`,
+# this workflow will not see it (the job-level `if` requires `failure`).
+# Monitor one real reclaim to confirm which conclusion you get.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check whether the failure looks like an infra reclaim
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          # Stream the failed steps' logs straight into grep — failed TSan logs
+          # can be tens of MB, too big to hold in a shell variable. Patterns are
+          # deliberately tight: SIGTERM/143, SIGKILL/137 and OOM-kill markers do
+          # not appear in genuine assertion/race output. grep finding nothing
+          # (including when gh itself fails) leaves the run red — fail closed.
+          if { gh run view "$RUN_ID" --log-failed 2>/dev/null || true; } |
+              grep -Eiq \
+              'received a shutdown signal|exit code 143|exit code 137|exit status 143|No space left on device|oom-kill|systemd-oomd'; then
+            echo "retry=true" >> "$GITHUB_OUTPUT"
+            echo "Infra-reclaim signature found; will re-run failed jobs once."
+          else
+            echo "retry=false" >> "$GITHUB_OUTPUT"
+            echo "No reclaim signature; leaving the run red."
+          fi
+
+      - name: Re-run failed jobs once
+        if: steps.check.outputs.retry == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh run rerun ${{ github.event.workflow_run.id }} --failed

@@ -1,0 +1,47 @@
+# ChordStudio writer profiles - optional, additive, loaded at startup.
+#
+# A writer is an arrangement personality: which form it builds, how long each
+# section runs, and a handful of structural habits. Same additive contract as
+# styles.csv - an id that already exists is ignored.
+#
+# Format (6 fields, in this order):
+#   id,name,form,styleId,flags,sectionLengths
+#
+#   id             stable identifier used in settings
+#   name           display name
+#   form           AABA Classic | Verse/Pre/Chorus | Groove/Breakdown |
+#                  Through-Composed | Dance Form | Jazz Standard | Neo-Soul | Ballad
+#   styleId        the harmonic style this writer defaults to (built-in or from styles.csv)
+#   flags          ';'-separated, any of: meterShifts, keyChangeOnBridge,
+#                  breakdownToGroove, extendedVampOutro, hornsAsHarmonyCarrier,
+#                  chromaticInterludeModulation. May be empty.
+#   sectionLengths ';'-separated Role=bars, using the role names shown in the UI:
+#                  Intro, Verse, Pre-Chorus, Chorus, Bridge, Breakdown,
+#                  Outro Vamp, Interlude
+#
+# A row naming an unknown form, or listing no section lengths, is skipped.
+#
+# Example (uncomment to use):
+# slow_jam,Slow Jam,Ballad,rnb,extendedVampOutro,Intro=4;Verse=8;Chorus=8;Bridge=8;Outro Vamp=8
+
+# Quick-win writer library (generic IDs). Forms/flags all exist in SongForm.cpp.
+visionary-through,Chromatic Visionary Form,Through-Composed,tonal-visionary-72,meterShifts;chromaticInterludeModulation;keyChangeOnBridge,Intro=4;Verse=8;Chorus=8;Interlude=4;Bridge=8;Outro Vamp=8
+circle-ballad,Circular Soul Ballad,Ballad,circle-soul-architect,extendedVampOutro,Intro=4;Verse=8;Chorus=8;Bridge=8;Outro Vamp=8
+sunshine-aaba,Sunshine Chamber Form,AABA Classic,sunshine-chamber-pop,keyChangeOnBridge,Intro=4;Verse=8;Chorus=8;Bridge=4
+nocturne-suite,Nocturne Suite Form,Neo-Soul,velvet-nocturne-suite,breakdownToGroove;extendedVampOutro,Intro=8;Verse=8;Chorus=8;Breakdown=8;Outro Vamp=16
+murk-groove,Murk Groove Form,Groove/Breakdown,murk-funk-vamp,breakdownToGroove,Intro=4;Verse=8;Chorus=8;Breakdown=8;Outro Vamp=16
+dusty-loop-form,Dusty Loop Form,Groove/Breakdown,dusty-loop-jazz,breakdownToGroove,Intro=4;Verse=8;Chorus=8;Breakdown=4;Outro Vamp=8
+falsetto-message-form,Falsetto Message Form,Ballad,falsetto-message-soul,extendedVampOutro,Intro=4;Verse=8;Chorus=8;Bridge=8;Outro Vamp=8
+mack-groove-form,Mack Groove Form,Groove/Breakdown,velvet-mack-groove,breakdownToGroove;extendedVampOutro;hornsAsHarmonyCarrier,Intro=4;Verse=8;Chorus=8;Breakdown=8;Outro Vamp=16
+voodoo-vamp-form,Voodoo Vamp Form,Neo-Soul,behind-beat-voodoo,breakdownToGroove;extendedVampOutro,Intro=8;Verse=8;Chorus=8;Breakdown=8;Outro Vamp=16
+disco-late-form,Glitter Dance Form,Dance Form,glitter-dance-late,breakdownToGroove;extendedVampOutro;hornsAsHarmonyCarrier,Intro=8;Verse=8;Chorus=8;Breakdown=8;Outro Vamp=16
+
+# Gospel forms. The vamp outro is the signature device, so every row leans on
+# Outro Vamp; choir rows carry horns as a harmony carrier, shout rows break
+# down to groove before the final vamp.
+vamp-choir-form,Vamp Choir Form,Groove/Breakdown,sanctified-vamp-choir,extendedVampOutro;hornsAsHarmonyCarrier,Intro=4;Verse=8;Chorus=8;Breakdown=4;Outro Vamp=16
+shout-form,Shout Form,Groove/Breakdown,shout-b3-detroit,breakdownToGroove;extendedVampOutro,Intro=4;Verse=8;Chorus=8;Breakdown=8;Outro Vamp=16
+praise-form,Praise and Worship Form,Verse/Pre/Chorus,urban-praise-bass,extendedVampOutro;keyChangeOnBridge,Intro=4;Verse=8;Pre-Chorus=4;Chorus=8;Bridge=8;Outro Vamp=8
+sextet-form,Vocal Sextet Form,AABA Classic,vocal-jazz-sextet,keyChangeOnBridge,Intro=4;Verse=8;Chorus=8;Bridge=8
+quartet-form,Quartet Form,Groove/Breakdown,quartet-falsetto,breakdownToGroove,Intro=4;Verse=8;Chorus=8;Breakdown=4;Outro Vamp=8
+disco-gospel-form,Disco Gospel Form,Groove/Breakdown,disco-gospel-choir,extendedVampOutro;hornsAsHarmonyCarrier,Intro=8;Verse=8;Chorus=8;Breakdown=8;Outro Vamp=16

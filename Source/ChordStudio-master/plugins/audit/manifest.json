@@ -1,0 +1,142 @@
+{
+    "audit_date":  "2026-10-11",
+    "host":  "ChordStudio",
+    "juce":  "8.0.14",
+    "toolchain":  "Visual Studio 2022 BuildTools (MSVC 14.44), CMake 4.4, Ninja",
+    "scan_proof":  {
+                       "scanner":  "build-spike/ChordStudioScanner_artefacts/Release/ChordStudioScanner.exe",
+                       "command":  "ChordStudioScanner.exe \u003cplugin.vst3\u003e [...]",
+                       "result":  "all four plugins enumerated by the host\u0027s VST3 scanner (DESC lines, exit 0)"
+                   },
+    "host_integration_gate":  {
+                                  "test":  "chord_host_plugins",
+                                  "source":  "Source/tools/HostPluginTests.cpp",
+                                  "what":  "Loads the suite through the real PluginHost/AudioEngine: instantiate, processBlock, state round-trip, then renders the arrangement through each effect as a master insert.",
+                                  "env":  {
+                                              "CHORDSTUDIO_PLUGIN_DIR":  "folder of built VST3 bundles",
+                                              "CHORDSTUDIO_REQUIRE_PLUGINS":  "1 to fail (not skip) on a missing fixture"
+                                          },
+                                  "result":  "36 checks, 0 failures against plugins/audit/vst3",
+                                  "build_script":  "scripts/build-plugin-suite.ps1"
+                              },
+    "plugins":  [
+                    {
+                        "name":  "Chord Studio Rompler",
+                        "folder":  "plugins/Rompler",
+                        "kind":  "vst3-instrument",
+                        "state":  "working",
+                        "build":  "cmake -S \u003crepo root\u003e -B build-audit-20261011 -DCHORDSTUDIO_BUILD_PLUGINS=ON ; cmake --build \u003cdir\u003e --config Release --target Rompler_VST3 RomplerTests",
+                        "artifact":  "build-audit-20261011/plugins/Rompler/Rompler_artefacts/Release/VST3/Chord Studio Rompler.vst3",
+                        "sha256_prefix":  "3C27DE3915918EA5",
+                        "tests":  "RomplerTests: 211 checks, 0 failures",
+                        "scan_uniqueId":  "f9749f54",
+                        "action":  "rebuilt fresh; tests pass; scanned by host"
+                    },
+                    {
+                        "name":  "Aero Amp",
+                        "folder":  "plugins/aero-amp",
+                        "kind":  "vst3-effect",
+                        "state":  "fixed",
+                        "findings":  [
+                                         "ui/package.json pinned lucide-react@^0.450.0, which does not exist in the registry (jumps 0.449.0 -\u003e 0.451.0) =\u003e npm install failed and the UI could never build. Bumped to ^0.554.0.",
+                                         "ui/ had no package-lock.json but CMakeLists runs `npm ci`, which requires one. Generated and kept package-lock.json.",
+                                         "tests/ was an empty directory while CMakeLists does add_subdirectory(tests) under BUILD_TESTING =\u003e configure would fail with tests on. Built with BUILD_TESTING=OFF for the audit; a real test suite still needs adding."
+                                     ],
+                        "build":  "cmake -S plugins/aero-amp -B \u003cdir\u003e -G \"Visual Studio 17 2022\" -A x64 -DJUCE_DIR=C:/Users/User/Documents/JUCE -DBUILD_TESTING=OFF ; cmake --build \u003cdir\u003e --config Release --target AeroAmp_VST3",
+                        "artifact":  "plugins/aero-amp/build-audit-20261011/AeroAmp_artefacts/Release/VST3/Aero Amp.vst3",
+                        "sha256_prefix":  "1C264680A64EAF37",
+                        "warnings":  [
+                                         "Meter.h:12 C4458 (parameters inL/inR/outL/outR hide class members)",
+                                         "PluginProcessor.cpp:63 C4100 (unused samplesPerBlock in prepareToPlay)"
+                                     ],
+                        "scan_uniqueId":  "b96f5ae7",
+                        "action":  "fixed dependency + lockfile, UI builds, VST3 builds, scanned by host"
+                    },
+                    {
+                        "name":  "Mixology",
+                        "folder":  "plugins/mixology",
+                        "kind":  "vst3-effect",
+                        "state":  "implemented (was non-buildable)",
+                        "findings":  [
+                                         "CMakeLists referenced 13 C++ source files, none of which existed; ui/ was empty =\u003e the project could not configure or build at all. This was the Oct-10 \u0027finalization plan\u0027 work that was never done.",
+                                         "BUILD_TESTING was used but never defined (no include(CTest)) =\u003e a standalone configure silently skipped the test suite."
+                                     ],
+                        "implemented":  "Ported the TypeScript DSP to 13 C++ files + a Vite WebView2 UI + a headless test suite. Then integrated it with the real ChordStudio ecosystem: Data/ChordStudioCapabilities (Overlay FX plugin suite, mixer routes, headless agent commands, engine limits) and Engine/OverlaySessionWriter (emits a chordstudio.overlay-session/v1 document); the bridge now speaks the host vocabulary (automixApplySession, gen.regenerate, io.render_wav, io.export_stems).",
+                        "build":  "cmake -S plugins/mixology -B \u003cdir\u003e -G \"Visual Studio 17 2022\" -A x64 -DJUCE_DIR=C:/Users/User/Documents/JUCE ; cmake --build \u003cdir\u003e --config Release",
+                        "artifact":  "plugins/mixology/build/Mixology_artefacts/Release/VST3/Mixology.vst3",
+                        "sha256_prefix":  "0DB6CC6C6B5C3F21",
+                        "tests":  "MixologyTests: 54 checks, 0 failures (LUFS -3.004 mono full-scale; limiter zero-overshoot; 0 allocations over 400 processBlock calls; emitted overlay session names only catalogued Overlay FX plugins with real parameter ids and keys the 808 duck to the lead-vocal track)",
+                        "scan_uniqueId":  "c57765e6",
+                        "action":  "implemented, builds, tests pass, scanned by host"
+                    },
+                    {
+                        "name":  "Supa Level",
+                        "folder":  "plugins/supalevel",
+                        "kind":  "vst3-effect",
+                        "state":  "implemented (was non-buildable)",
+                        "findings":  [
+                                         "CMakeLists referenced 10 C++ source files; only Source/Dsp/Fft.h existed =\u003e could not configure or build. ui/ was empty.",
+                                         "BUILD_TESTING undefined (no include(CTest)).",
+                                         "Vite picked up the plugin root\u0027s Next.js postcss.config.mjs up the tree and failed; pinned css.postcss to no plugins."
+                                     ],
+                        "implemented":  "Ported the AudioWorklet DSP (worklet v19) to 9 C++ modules (Fft/BarkModel/MaskingModel/GainComputer/MinPhase/LoudnessMatcher/ToneLearner/SupaLevelEngine) + a Vite WebView2 UI + a headless test suite.",
+                        "build":  "cmake -S plugins/supalevel -B \u003cdir\u003e -G \"Visual Studio 17 2022\" -A x64 -DJUCE_DIR=C:/Users/User/Documents/JUCE ; cmake --build \u003cdir\u003e --config Release",
+                        "artifact":  "plugins/supalevel/build/SupaLevel_artefacts/Release/VST3/Supa Level.vst3",
+                        "sha256_prefix":  "985D40E33F22D15C",
+                        "tests":  "SupaLevelTests: 17 checks, 0 failures (FFT==DFT; markup; masking rises with freq; latency 1792==measured; 0 allocations over 400 processBlock calls)",
+                        "scan_uniqueId":  "cb835dd8",
+                        "action":  "implemented, builds, tests pass, scanned by host"
+                    },
+                    {
+                        "name":  "Overlay FX (ChannelStrip/Modulator/Lo-Fi/Master/Reverb/Delay)",
+                        "folder":  "plugins/overlay-fx",
+                        "kind":  "vst3-suite",
+                        "state":  "out of scope this pass (operator deprioritised)",
+                        "note":  "Tracked; has its own CMake project, UI, and DSP tests; built and pluginval\u0027d by verify-plugins.ps1 and CI. Left untouched."
+                    },
+                    {
+                        "name":  "Open Mic (mic-preamp-modeler)",
+                        "folder":  "plugins/Open Mic/mic-preamp-modeler",
+                        "kind":  "cpp-library",
+                        "state":  "fixed",
+                        "findings":  [
+                                         "SaturationStage::process() is an unbounded loop when called before prepare() (maxBlock_ is 0 =\u003e chunk is 0 =\u003e `done` never advances). On an audio thread that is a hung host, not a wrong answer. Fixed with a guard + regression test + ctest TIMEOUT."
+                                     ],
+                        "build":  "cmake -S \"plugins/Open Mic/mic-preamp-modeler\" -B \u003cdir\u003e -G \"Visual Studio 17 2022\" -A x64 ; cmake --build \u003cdir\u003e --config Release ; ctest --test-dir \u003cdir\u003e -C Release",
+                        "tests":  "mpm_tests: 24 cases / 2333 assertions, ctest 2/2 (C++ + Python schema)",
+                        "note":  "Not a VST3 (headless DSP library, no plugin target); cannot be scanned by the host until the JUCE shell (M7) exists."
+                    },
+                    {
+                        "name":  "808 designer",
+                        "folder":  "plugins/808 designer",
+                        "kind":  "docs-only",
+                        "state":  "not a plugin",
+                        "note":  "Markdown design pack (research, DSP plan, JUCE plan, UI wireframes). No source."
+                    },
+                    {
+                        "name":  "Aero Amp DSP",
+                        "folder":  "plugins/Aero Amp DSP",
+                        "kind":  "reference",
+                        "state":  "not a plugin",
+                        "note":  "Flowstone .fmx + AssemblyScript WASM + params.json. Reference material for aero-amp, not buildable."
+                    },
+                    {
+                        "name":  "Percussion-VST-main",
+                        "folder":  "plugins/Percussion-VST-main",
+                        "kind":  "web-app",
+                        "state":  "not a plugin",
+                        "note":  "Vite/React web drum synth (browser DSP). No CMake, no VST3."
+                    },
+                    {
+                        "name":  "temporal delay",
+                        "folder":  "plugins/temporal delay",
+                        "kind":  "archive",
+                        "state":  "not a plugin",
+                        "note":  "A single 37 MB archive file named \u0027Temporal Delay\u0027, not an extracted project."
+                    }
+                ],
+    "verified_state":  {
+                           "note":  "Rebuilt from source in build-beatready (Release, plugins ON); staged into plugins/audit/vst3 and into $env:LOCALAPPDATA\\Programs\\Common\\VST3\\ChordStudio. Host integration gate re-run green (36 checks, 0 failures). Two defects found: ChordStudioProbe did not link (fixed in root CMakeLists.txt) and ChordStudioProbe\u0027s own scan showed OverlayChannelStrip dropping its chainOrder state (not root-caused).",
+                           "date":  "2026-10-15"
+                       }
+}

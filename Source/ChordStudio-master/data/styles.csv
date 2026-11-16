@@ -1,0 +1,51 @@
+# ChordStudio style profiles - optional, additive, loaded at startup.
+#
+# A style is a harmonic personality: how readily it reaches for secondary
+# dominants, tritone subs, borrowed chords and extensions, which cadence it
+# prefers, how it voices, and its default feel. Adding a row here does not
+# require a rebuild, and an id that already exists is ignored, so this file can
+# only add to the built-in set, never silently redefine it.
+#
+# Format (10 fields, in this order, plus 2 optional trailing weights):
+#   id,name,secondaryDominants,tritoneSubs,borrowed,extensions,cadence,voicing,swing,tempo[,planing,staticVamp]
+#   planing     parallel chromatic slides, same family root +/-1-2 (default 1.0)
+#   staticVamp  >1 lets vamps sit still, <1 keeps the walk moving (default 1.0)
+#
+#   id          stable identifier used in settings; must not clash with a built-in
+#   name        display name
+#   the four weights   multipliers around 1.0; >1 favours that device, <1 avoids it
+#   cadence     authentic | plagal | backdoor | deceptive
+#   voicing     close | drop2 | drop3 | rootless | spread
+#   swing       0.0 straight .. ~0.15 heavily swung
+#   tempo       default BPM (must be > 0)
+#
+# A row that names an unknown cadence or voicing, or has too few fields, is
+# skipped rather than partly applied.
+#
+# Example (uncomment to use):
+# bossa,Bossa Nova,1.3,1.4,1.0,1.6,authentic,rootless,0.0,132
+
+# Quick-win voice library (generic IDs, no real names). All fields work on the
+# current engine - no new chord qualities or motions required.
+tonal-visionary-72,Chromatic Soul Visionary,1.7,1.8,1.3,1.6,deceptive,rootless,0.06,96,1.8,1.0
+circle-soul-architect,Circular Soul Architect,1.2,0.6,1.2,1.5,deceptive,close,0.02,88,0.8,1.2
+sunshine-chamber-pop,Sunshine Chamber-Pop,0.5,0.2,0.6,1.0,authentic,close,0.0,118,0.5,0.9
+velvet-nocturne-suite,Velvet Nocturne Suite,0.7,0.5,1.4,1.8,deceptive,rootless,0.03,82,0.9,1.5
+murk-funk-vamp,Murk-Funk Vamp,0.3,0.3,0.8,0.7,plagal,close,0.05,90,0.6,1.8
+light-funk-fresh,Light Fresh Funk,0.5,0.4,0.9,1.0,plagal,close,0.06,100,0.7,1.4
+dusty-loop-jazz,Dusty Jazz Loop,0.6,1.6,1.3,1.7,deceptive,close,0.10,92,1.7,1.6
+falsetto-message-soul,Falsetto Message-Soul,0.8,0.5,1.4,1.2,plagal,close,0.02,102,0.7,1.1
+velvet-mack-groove,Velvet Mack Groove,0.9,0.6,1.3,1.4,plagal,spread,0.04,96,0.8,1.3
+behind-beat-voodoo,Behind-Beat Voodoo,1.0,1.2,1.6,1.9,deceptive,rootless,0.14,80,1.4,1.7
+glitter-dance-late,Glitter Dance-Soul,1.1,0.7,1.4,1.5,backdoor,spread,0.0,112,0.8,1.0
+
+# Black gospel lineage (generic IDs, no real names). Grounded in the 70s/80s
+# mass-choir, Detroit organ, urban-praise, vocal-jazz-sextet, quartet and
+# disco-gospel traditions. staticVamp is high for the vamp-driven voices so the
+# engine can actually sit on the vamp, as the tradition does.
+sanctified-vamp-choir,Sanctified Vamp Choir,0.9,0.6,1.3,1.1,plagal,close,0.03,84,0.7,1.8
+shout-b3-detroit,Detroit Shout Organ,1.4,1.0,1.5,1.5,plagal,drop2,0.05,104,1.0,1.6
+urban-praise-bass,Urban Praise Bass,1.3,0.9,1.2,1.6,authentic,rootless,0.06,92,1.0,1.3
+vocal-jazz-sextet,Vocal Jazz Sextet,1.5,1.6,1.2,1.9,authentic,rootless,0.10,108,1.3,1.0
+quartet-falsetto,Quartet Falsetto,0.9,0.6,1.3,1.0,plagal,close,0.08,116,0.7,1.2
+disco-gospel-choir,Disco Gospel Choir,1.2,0.8,1.1,1.3,plagal,close,0.03,112,0.9,1.4

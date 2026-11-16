@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Build and setup questions
+    url: https://github.com/ncsound919/ChordStudio/blob/master/README.md
+    about: Requirements, build steps and how to run the tests are in the README.
+  - name: Data file formats
+    url: https://github.com/ncsound919/ChordStudio/blob/master/docs/data-formats.md
+    about: .cstudio, .csk, .xpm, .progression, .cspatch and the data/ CSVs.

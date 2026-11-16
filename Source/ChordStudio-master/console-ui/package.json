@@ -1,0 +1,36 @@
+{
+  "name": "@chordstudio/console-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Console B shared controls, tokens and canvas visualizers for ChordStudio, Rompler and Overlay FX.",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "sync": "node scripts/sync-console-ui.mjs",
+    "preview": "vite --config preview/vite.config.ts",
+    "shots": "node scripts/shoot.mjs",
+    "ui-audit": "node scripts/audit-ui.mjs"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@fontsource-variable/archivo": "^5.3.0",
+    "@fontsource/share-tech-mono": "^5.3.0",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^22.20.4",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "jsdom": "^26.1.0",
+    "playwright": "^1.63.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "typescript": "5.8",
+    "vite": "^6.4.3",
+    "vitest": "^3.2.7"
+  }
+}

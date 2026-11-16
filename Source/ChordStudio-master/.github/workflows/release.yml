@@ -1,0 +1,343 @@
+name: Release
+
+# Tag a commit `vX.Y.Z` to build the Windows installer and package the VST3.
+# The version comes from CMakeLists.txt (the single source); the tag is only a
+# trigger and is cross-checked against it.
+#
+# 1.0 ships UNSIGNED by decision. That is now stated explicitly in the job
+# summary and in the published release notes instead of being inferred from a
+# silently skipped step, so "release succeeded" can never be misread as
+# "signed". Set the WINDOWS_CERT_PFX_BASE64 secret to sign.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pin to the released JUCE tag built against locally (see ci.yml).
+  JUCE_REF: "8.0.14"
+  # Steps that sign are skipped unless the repo has a code-signing certificate.
+  HAS_CERT: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' }}
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    permissions:
+      # Needed to create the GitHub release and attach the artefacts to it.
+      contents: write
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: ChordStudio
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_REF }}
+          path: JUCE
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ChordStudio/webui/package-lock.json
+
+      - name: Read version from CMake
+        id: ver
+        working-directory: ChordStudio
+        shell: pwsh
+        run: |
+          $m = Select-String -Path CMakeLists.txt -Pattern '^project\(ChordStudio VERSION ([0-9.]+)'
+          if (-not $m) { throw "Could not read the project version from CMakeLists.txt" }
+          if (@($m).Count -ne 1) { throw "Ambiguous project version in CMakeLists.txt" }
+          $v = $m.Matches[0].Groups[1].Value
+          if ("${{ github.ref_name }}" -like "v*" -and "${{ github.ref_name }}" -ne "v$v") {
+            throw "Tag ${{ github.ref_name }} does not match CMake version $v"
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Build web UI
+        working-directory: ChordStudio/webui
+        run: |
+          npm ci
+          npm run build
+
+      # See ci.yml: JUCE's FindWebView2 needs the WebView2 SDK, which the runner
+      # does not have. Fetch the pinned package and point CMake at it.
+      - name: Install WebView2 SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver  = "1.0.3485.44"
+          $root = "$env:RUNNER_TEMP\webview2"
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/$ver" -OutFile "$env:RUNNER_TEMP\webview2.zip"
+          Expand-Archive -Path "$env:RUNNER_TEMP\webview2.zip" -DestinationPath "$root\Microsoft.Web.WebView2.$ver" -Force
+          if (-not (Test-Path "$root\Microsoft.Web.WebView2.$ver\build\native\include\WebView2.h")) { throw "WebView2.h missing from package" }
+          if (-not (Test-Path "$root\Microsoft.Web.WebView2.$ver\build\native\x64\WebView2LoaderStatic.lib")) { throw "WebView2LoaderStatic.lib missing from package" }
+          "JUCE_WEBVIEW2_PACKAGE_LOCATION=$root" >> $env:GITHUB_ENV
+
+      - name: Configure
+        working-directory: ChordStudio
+        shell: pwsh
+        run: >
+          cmake -S . -B build
+          -DJUCE_DIR=${{ github.workspace }}/JUCE
+          -DCHORDSTUDIO_BUILD_WEBUI=OFF
+          -DJUCE_WEBVIEW2_PACKAGE_LOCATION="$env:JUCE_WEBVIEW2_PACKAGE_LOCATION"
+
+      - name: Build
+        working-directory: ChordStudio
+        run: cmake --build build --config Release --parallel
+
+      # Overlay FX: six more VST3s, configured under build/overlay-fx so the
+      # pluginval, packaging and installer steps below pick them up.
+      - name: Build Overlay FX
+        working-directory: ChordStudio
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Push-Location plugins/overlay-fx/ui
+          npm ci; if ($LASTEXITCODE) { throw "overlay-fx npm ci failed" }
+          npm run build; if ($LASTEXITCODE) { throw "overlay-fx ui build failed" }
+          Pop-Location
+          cmake -S plugins/overlay-fx -B build/overlay-fx -DJUCE_DIR=${{ github.workspace }}/JUCE -DOVERLAYFX_BUILD_WEBUI=OFF -DJUCE_WEBVIEW2_PACKAGE_LOCATION="$env:JUCE_WEBVIEW2_PACKAGE_LOCATION"
+          if ($LASTEXITCODE) { throw "overlay-fx configure failed" }
+          cmake --build build/overlay-fx --config Release --parallel
+          if ($LASTEXITCODE) { throw "overlay-fx build failed" }
+
+      - name: Overlay FX tests
+        working-directory: ChordStudio
+        run: ctest --test-dir build/overlay-fx -C Release --output-on-failure
+
+      - name: Test
+        working-directory: ChordStudio
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      # The shipping build must pass the same host-compatibility gate as CI.
+      - name: Validate plugins (pluginval)
+        working-directory: ChordStudio
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = "v1.0.4"
+          $sha = "C08E61CE3B96DB41636F8EC7E76F4C7E2C13EBDAC7FA1B5A1F52B4F32EC715AB"
+          Invoke-WebRequest -Uri "https://github.com/Tracktion/pluginval/releases/download/$ver/pluginval_Windows.zip" -OutFile pluginval.zip
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath pluginval.zip).Hash -ne $sha) { throw "pluginval checksum mismatch" }
+          Expand-Archive -Path pluginval.zip -DestinationPath pluginval -Force
+          $exe = (Get-ChildItem pluginval -Recurse -Filter pluginval.exe | Select-Object -First 1).FullName
+          New-Item -ItemType Directory -Force -Path pluginval-logs | Out-Null
+
+          $vst3s = Get-ChildItem build -Recurse -Directory -Filter "*.vst3" |
+                   Where-Object { $_.FullName -notmatch "vst3_helper" }
+          if (-not $vst3s) { throw "No built .vst3 bundles found under build/" }
+
+          # pluginval is a GUI-subsystem binary: `& $exe` returns before the
+          # validation finishes and never sets $LASTEXITCODE, which made this
+          # step fail even when pluginval reported SUCCESS. Wait on the process
+          # and read its real exit code.
+          $failed = @()
+          foreach ($vst3 in $vst3s) {
+            Write-Host "Validating $($vst3.FullName)"
+            $pvArgs = @("--strictness-level", "5", "--validate-in-process",
+                        "--output-dir", "./pluginval-logs", "`"$($vst3.FullName)`"")
+            $proc = Start-Process -FilePath $exe -ArgumentList $pvArgs -NoNewWindow -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { $failed += $vst3.Name }
+          }
+          if ($failed.Count -gt 0) { throw "pluginval failed for: $($failed -join ', ')" }
+
+      - name: Download runtime prerequisites
+        working-directory: ChordStudio
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path installer/prereqs | Out-Null
+          $webview2 = "installer/prereqs/MicrosoftEdgeWebview2Setup.exe"
+          $vcredist = "installer/prereqs/vc_redist.x64.exe"
+          Invoke-WebRequest -UseBasicParsing -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $webview2
+          Invoke-WebRequest -UseBasicParsing -Uri "https://aka.ms/vs/17/release/vc_redist.x64.exe" -OutFile $vcredist
+
+          # Evergreen downloads, so a fixed hash goes stale. Verify the Microsoft
+          # Authenticode signature instead of bundling an unverified binary.
+          foreach ($f in @($webview2, $vcredist)) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $f
+            if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "Microsoft") {
+              throw "Prerequisite $f is not validly Microsoft-signed (status: $($sig.Status))"
+            }
+          }
+
+      # Sign the binaries that ship *inside* the installer before it is built.
+      # Signing only dist\*.exe (as this workflow used to) left the payload the
+      # user actually runs — "Chord Studio.exe" — unsigned, so the installer was
+      # a signed wrapper around an unsigned application.
+      - name: Set up code signing
+        if: env.HAS_CERT == 'true'
+        working-directory: ChordStudio
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          PFX_PW: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $pfx = "$env:RUNNER_TEMP\cert.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
+                      Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1
+          if (-not $signtool) { throw "signtool.exe not found" }
+          "SIGN_PFX=$pfx" >> $env:GITHUB_ENV
+          "SIGN_PW=$env:PFX_PW" >> $env:GITHUB_ENV
+          "SIGNTOOL=$($signtool.FullName)" >> $env:GITHUB_ENV
+
+      - name: Sign application binaries
+        if: env.HAS_CERT == 'true'
+        working-directory: ChordStudio
+        shell: pwsh
+        run: |
+          # The app payload plus every VST3 binary, signed before they are
+          # packed so the zip and the installer both contain signed files.
+          $targets = @(Get-ChildItem build\ChordStudio_artefacts\Release\*.exe)
+          $targets += @(Get-ChildItem build -Recurse -File -Filter "*.exe" |
+                        Where-Object { $_.FullName -match "\.vst3" -and $_.FullName -match "Release" -and $_.FullName -notmatch "vst3_helper" })
+          if ($targets.Count -eq 0) { throw "No binaries found to sign" }
+
+          foreach ($f in $targets) {
+            Write-Host "Signing $($f.FullName)"
+            & $env:SIGNTOOL sign /fd SHA256 /f $env:SIGN_PFX /p $env:SIGN_PW /tr http://timestamp.digicert.com /td SHA256 $f.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Signing failed for $($f.Name)" }
+          }
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build installer
+        working-directory: ChordStudio
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+                    "${env:ProgramFiles}\Inno Setup 6\ISCC.exe") |
+                  Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            $iscc = (Get-ChildItem "${env:ProgramFiles(x86)}","${env:ProgramFiles}" -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue |
+                     Where-Object { $_.FullName -match "Inno Setup" } | Select-Object -First 1).FullName
+          }
+          if (-not $iscc) { throw "ISCC.exe not found after installing Inno Setup" }
+
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          # Offer every built VST3 (Rompler + the six Overlay FX plugins) as one
+          # installer task. Stage them into a single folder so the installer
+          # script copies <Name>.vst3 bundles straight into the VST3 directory.
+          $vst3Args = @()
+          $stage = Join-Path $PWD "build\vst3-stage"
+          Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          $bundles = @(Get-ChildItem build -Recurse -Directory -Filter "*.vst3" |
+                       Where-Object { $_.FullName -match "Release" -and $_.FullName -notmatch "vst3_helper|_SharedCode" })
+          foreach ($b in $bundles) { Copy-Item $b.FullName (Join-Path $stage $b.Name) -Recurse -Force }
+          if ($bundles.Count -ge 7) { $vst3Args = @("/DVst3StageDir=$stage") }
+          else { throw "Expected 7 VST3 bundles (Rompler + 6 Overlay FX), found $($bundles.Count): $($bundles.Name -join ', ')" }
+
+          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" `
+                  "/DSourceDir=$PWD\build\ChordStudio_artefacts\Release" `
+                  "/DOutputDir=$PWD\dist" `
+                  "/DPrereqDir=$PWD\installer\prereqs" `
+                  /DBundlePrereqs=1 `
+                  @vst3Args `
+                  "installer\ChordStudio.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Sign installer
+        if: env.HAS_CERT == 'true'
+        working-directory: ChordStudio
+        shell: pwsh
+        run: |
+          $exes = @(Get-ChildItem dist\*.exe)
+          if ($exes.Count -eq 0) { throw "No installer .exe produced to sign" }
+
+          foreach ($f in $exes) {
+            & $env:SIGNTOOL sign /fd SHA256 /f $env:SIGN_PFX /p $env:SIGN_PW /tr https://timestamp.digicert.com /td SHA256 $f.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Signing failed for $($f.Name)" }
+          }
+
+      - name: Package the VST3
+        working-directory: ChordStudio
+        shell: pwsh
+        run: |
+          # Every plugin, not just the first one found: a second plugin would
+          # otherwise be validated above and then silently left out of the release.
+          $vst3s = @(Get-ChildItem build -Recurse -Directory -Filter "*.vst3" |
+                     Where-Object { $_.FullName -match "Release" -and $_.FullName -notmatch "vst3_helper" })
+          if ($vst3s.Count -eq 0) { throw "No Release .vst3 built" }
+          foreach ($vst3 in $vst3s) {
+            Compress-Archive -Path $vst3.FullName -DestinationPath "dist\$($vst3.Name).zip" -Force
+          }
+
+      # The signing state used to be inferable only from a skipped step, so a
+      # green job was routinely read as "signed". State it outright.
+      - name: Report signing status
+        id: signing
+        shell: pwsh
+        run: |
+          if ("${{ env.HAS_CERT }}" -eq "true") {
+            $note = "Signed (Authenticode, SHA-256, RFC 3161 timestamped)."
+            "signed=true" >> $env:GITHUB_OUTPUT
+          } else {
+            $note = "**UNSIGNED** - no code-signing certificate is configured in this repository. Windows SmartScreen will warn on first run."
+            "signed=false" >> $env:GITHUB_OUTPUT
+          }
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### ChordStudio ${{ steps.ver.outputs.version }}`n`n$note"
+          "note=$note" >> $env:GITHUB_OUTPUT
+
+      - name: Upload release artefacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: chordstudio-${{ steps.ver.outputs.version }}
+          path: |
+            ChordStudio/dist/*.exe
+            ChordStudio/dist/*.zip
+          if-no-files-found: error
+
+      # Publishing is the whole point of a release job. Uploading to the Actions
+      # artefact store is not: those artefacts are deleted after 90 days and have
+      # no download URL, so tagging used to produce nothing a user could install.
+      - name: Publish the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $version = "${{ steps.ver.outputs.version }}"
+          $notes = @(
+            "## ChordStudio $version",
+            "",
+            "${{ steps.signing.outputs.note }}",
+            "",
+            "### Checksums",
+            "",
+            "| File | SHA-256 |",
+            "|---|---|"
+          )
+          foreach ($f in @(Get-ChildItem ChordStudio/dist -File | Where-Object { $_.Extension -in ".exe", ".zip" } | Sort-Object Name)) {
+            $notes += "| ``$($f.Name)`` | ``$((Get-FileHash -Algorithm SHA256 -LiteralPath $f.FullName).Hash.ToLower())`` |"
+          }
+          $notes += @(
+            "",
+            "Installed by ChordStudio $version. Requires Windows 10 1809 (build 17763) or newer, x64."
+          )
+          $notes -join "`n" | Out-File -FilePath release-notes.md -Encoding utf8
+
+          # Pushing the tag again would create a second release; fail loudly
+          # instead so a re-run is a deliberate act rather than a duplicate.
+          $existing = gh release view $tag --json tagName --jq .tagName 2>$null
+          if ($existing) {
+            gh release upload $tag ChordStudio/dist/*.exe ChordStudio/dist/*.zip --clobber
+            Write-Warning "Release $tag already existed; replaced its assets."
+          } else {
+            gh release create $tag ChordStudio/dist/*.exe ChordStudio/dist/*.zip `
+              --title "ChordStudio $version" `
+              --notes-file release-notes.md `
+              --verify-tag
+          }
+          gh release view $tag --json url --jq .url

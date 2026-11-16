@@ -1,0 +1,45 @@
+{
+  "name": "@chordstudio/automix",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Deterministic automix engine (v1): analyze tracks, apply style profile, render offline, correct to targets. Zero runtime deps.",
+  "main": "src/index.ts",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "automix": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "access": "restricted"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getcoherence/chordstudio.git",
+    "directory": "packages/automix"
+  },
+  "keywords": [
+    "audio",
+    "automix",
+    "dsp",
+    "music",
+    "mixing"
+  ],
+  "license": "MIT",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --outDir dist --rootDir src --declaration true --sourceMap false",
+    "prepublishOnly": "pnpm run build && pnpm run test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.4",
+    "typescript": "5.8",
+    "vitest": "^3.2.7"
+  }
+}

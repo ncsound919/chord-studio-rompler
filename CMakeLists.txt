@@ -133,3 +133,27 @@ if(ROMPLER_BUILD_TESTS)
         add_test(NAME rompler_tests COMMAND $<TARGET_FILE:RomplerTests>)
     endif()
 endif()
+
+# ---------------------------------------------------------------------------
+# Headless DX7 factory-ROM / FM patch tests.  Plain C++ (no JUCE): FMPatch and
+# the generated Dx7FactoryPatches data source are JUCE-free by design.
+# ---------------------------------------------------------------------------
+if(ROMPLER_BUILD_TESTS)
+    add_executable(RomDx7Tests
+        tests/Dx7RomTests.cpp
+        Source/ChordStudio-master/Source/audio/fm/AlgorithmInfo.cpp
+        Source/ChordStudio-master/Source/audio/fm/FMPatch.cpp
+        Source/ChordStudio-master/Source/audio/fm/Dx7FactoryPatches.cpp
+        Source/ChordStudio-master/Source/audio/fm/PatchLibrary.cpp)
+
+    target_include_directories(RomDx7Tests PRIVATE
+        Source/ChordStudio-master/Source/audio/fm)
+
+    set_target_properties(RomDx7Tests PROPERTIES
+        CXX_STANDARD 17
+        CXX_STANDARD_REQUIRED ON)
+
+    if(BUILD_TESTING)
+        add_test(NAME rom_dx7_tests COMMAND $<TARGET_FILE:RomDx7Tests>)
+    endif()
+endif()

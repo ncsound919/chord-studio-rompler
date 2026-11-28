@@ -1,4 +1,5 @@
 #include "PatchLibrary.h"
+#include "Dx7FactoryPatches.h"
 
 #include <algorithm>
 #include <array>
@@ -352,6 +353,24 @@ namespace cs::fm
             for (const auto& [name, volume] : kTrims)
                 if (item.patch.getName() == name)
                     item.patch.volume = volume;
+
+        // Factory voices recovered from the Yamaha DX7 VoiceROM cartridge
+        // EPROMs.  The records are stored verbatim in Dx7FactoryPatches.cpp and
+        // decoded with the documented 128-byte DX7 layout; every operator
+        // parameter is exact.  The CS-6 engine has 16 topologies against the
+        // DX7's 32, so the algorithm index is mapped to the nearest CS-6
+        // routing (see docs/ROM_PRESETS.md).
+        std::vector<dx7factory::FactoryVoice> romVoices;
+        dx7factory::appendFactoryVoices (romVoices);
+
+        for (auto& voice : romVoices)
+        {
+            LibraryPatch lp;
+            lp.patch = std::move (voice.patch);
+            lp.category = voice.sourceName;
+            lp.source = "DX7 VoiceROM";
+            add (std::move (lp));
+        }
     }
 
     const LibraryPatch* PatchLibrary::at (int index) const

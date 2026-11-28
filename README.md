@@ -9,7 +9,9 @@ matrix.
 ## Features
 
 - **Source**: load a folder; browse with search; per-note generative variation
-  (off / random / cycle).
+  (off / random / cycle). Filenames carrying a root note (`piano_C4.wav`,
+  `piano_060.wav`, `piano_root60.wav`) set that sample's playback root;
+  unmarked files default to C4.
 - **Playback**: chromatic repitch with band-limited mipmapped anti-aliasing, or
   time-preserving pitch (signalsmith-stretch) for loop/crossfade.
 - **Sustain modes**: one-shot, loop, pre-roll crossfade loop (equal-gain or

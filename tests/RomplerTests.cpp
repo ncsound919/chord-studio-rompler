@@ -5,6 +5,8 @@
 #include "SamplePlayerVoice.h"
 #include "GrainCloud.h"
 #include "StretchStage.h"
+#include "RootNote.h"
+#include "AnalogCore.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -152,6 +154,28 @@ namespace
 int main()
 {
     const double sr = 48000.0;
+
+    // 0. Root-note parsing for ROM-derived one-shots.
+    {
+        check (romp::rootNoteFromFileName ("piano_C4") == 60, "root note: C4");
+        check (romp::rootNoteFromFileName ("piano_F#3") == 54, "root note: F#3");
+        check (romp::rootNoteFromFileName ("piano_Bb2") == 46, "root note: Bb2");
+        check (romp::rootNoteFromFileName ("piano_C-1") == 0, "root note: C-1");
+        check (romp::rootNoteFromFileName ("piano-060") == 60, "root note: 3-digit MIDI");
+        check (romp::rootNoteFromFileName ("piano_root72") == 72, "root note: root72");
+        check (romp::rootNoteFromFileName ("bass01", 60) == 60, "root note: bass01 is not note 1");
+        check (romp::rootNoteFromFileName ("DX7", 60) == 60, "root note: DX7 is not a note");
+
+        auto s = makeSine (220.0, sr, 1.0, 48); // recorded at C3
+        romp::SamplePlayerVoice v;
+        configureVoice (v, sr, romp::SustainMode::loop, romp::PitchMode::chromatic);
+        v.setSource (s.get());
+
+        juce::AudioBuffer<float> out (2, 16384);
+        renderNote (v, out, 60); // C4 is one octave above the C3 root
+        const double f = dominantFrequency (out, 0, 2048, 8192, sr);
+        check (std::abs (f - 440.0) < 30.0, "root note: C3 sample at C4 renders ~440 Hz");
+    }
 
     // 1. Mipmap construction + band-limiting.
     {
@@ -526,6 +550,167 @@ int main()
             diff += std::abs ((double) a.getSample (0, i) - (double) b.getSample (0, i));
 
         check (diff > 1.0, "mod matrix: LFO1 -> cutoff changes the output");
+    }
+
+    // 14. Analog primitives: per-voice component tolerance.
+    {
+        const auto a = analog::Tolerance::forVoice (1234u, 1.0f);
+        const auto b = analog::Tolerance::forVoice (1234u, 1.0f);
+
+        check (a.pitchCents == b.pitchCents && a.cutoffPct == b.cutoffPct
+               && a.levelPct == b.levelPct && a.envPct == b.envPct
+               && a.resPct == b.resPct && a.panOffset == b.panOffset,
+               "analog: tolerance is deterministic for a fixed seed");
+
+        const auto c = analog::Tolerance::forVoice (4321u, 1.0f);
+        check (std::abs (c.pitchCents - a.pitchCents) > 1.0e-6f,
+               "analog: different seeds give different tolerances");
+
+        const auto z = analog::Tolerance::forVoice (1234u, 0.0f);
+        check (z.pitchCents == 0.0f && z.cutoffPct == 0.0f && z.panOffset == 0.0f
+               && z.levelPct == 1.0f && z.envPct == 1.0f && z.resPct == 1.0f,
+               "analog: spread 0 is a laboratory-matched unit");
+
+        bool bounded = true;
+
+        for (std::uint32_t seed = 1; seed <= 64; ++seed)
+        {
+            const auto t = analog::Tolerance::forVoice (seed, 1.0f);
+            bounded = bounded && std::abs (t.pitchCents) < 40.0f
+                      && std::abs (t.cutoffPct) < 0.20f
+                      && t.levelPct > 0.7f && t.levelPct < 1.3f
+                      && t.envPct > 0.6f && t.envPct < 1.4f
+                      && std::abs (t.panOffset) < 0.2f;
+        }
+
+        check (bounded, "analog: tolerance stays inside a plausible component spread");
+    }
+
+    // 15. Analog primitives: shared power supply sag and recovery.
+    {
+        analog::PowerSupply p;
+        p.prepare ((float) sr);
+        p.reset();
+
+        const float idle = p.tick (0.0f);
+        check (std::abs (idle - 1.0f) < 1.0e-6f, "analog: PSU is at nominal with no load");
+
+        float sagged = 1.0f;
+
+        for (int i = 0; i < 4800; ++i)      // 100 ms of a heavy chord
+            sagged = p.tick (3.0f);
+
+        check (sagged < 0.97f, "analog: sustained demand sags the rail");
+        check (p.pitchCents() < 0.0f && p.cutoffScale() < 1.0f && p.gainScale() < 1.0f,
+               "analog: sag pulls pitch, cutoff and gain down");
+
+        float recovered = sagged;
+
+        for (int i = 0; i < 48000; ++i)     // 1 s of silence
+            recovered = p.tick (0.0f);
+
+        check (recovered > sagged && recovered > 0.995f,
+               "analog: the rail recovers when the chord releases");
+
+        // The supply is deterministic: same demand, same rail.
+        analog::PowerSupply a, b;
+        a.prepare ((float) sr);
+        b.prepare ((float) sr);
+        a.reset();
+        b.reset();
+
+        bool identical = true;
+
+        for (int i = 0; i < 2048; ++i)
+        {
+            const float demand = (i % 512 < 256) ? 2.5f : 0.0f;
+            identical = identical && a.tick (demand) == b.tick (demand);
+        }
+
+        check (identical, "analog: PSU is deterministic for a fixed demand sequence");
+    }
+
+    // 16. Analog primitives: VCA law.
+    {
+        analog::AnalogVca v;
+
+        bool monotonic = true;
+        float previous = -1.0f;
+
+        for (int i = 0; i <= 200; ++i)
+        {
+            const float g = v.gain ((float) i / 200.0f);
+            monotonic = monotonic && g >= previous - 1.0e-7f;
+            previous = g;
+        }
+
+        check (monotonic, "analog: VCA gain is monotonic in control voltage");
+        check (std::abs (v.gain (1.0f) - 1.0f) < 1.0e-6f, "analog: VCA is unity at full CV");
+        check (std::abs (20.0f * std::log10 (v.gain (0.0f)) + 60.0f) < 0.05f,
+               "analog: VCA is -60 dB at zero CV");
+
+        const float half = v.gain (0.5f);
+        check (half > 0.30f && half < 0.50f, "analog: VCA law is exponential, not linear");
+
+        // apply() must stay finite and bounded for a moving CV.
+        analog::AnalogVca a;
+        bool finite = true;
+        float peak = 0.0f;
+        float cv = 0.0f;
+
+        for (int i = 0; i < 20000; ++i)
+        {
+            cv = juce::jlimit (0.0f, 1.0f, cv + (i < 5000 ? 0.0002f : -0.0001f));
+            const float y = a.apply (0.9f * std::sin ((float) i * 0.05f), cv, -94.0f);
+            finite = finite && std::isfinite (y);
+            peak = juce::jmax (peak, std::abs (y));
+        }
+
+        check (finite && peak <= 1.5f, "analog: VCA output stays finite and bounded");
+    }
+
+    // 17. Analog primitives: master output stage is bounded by its rails.
+    {
+        analog::OutputStage stage;
+        stage.prepare ((float) sr, 8.0f, 18000.0f);
+        stage.setNoise (-104.0f, -112.0f);
+
+        bool finite = true;
+        float peak = 0.0f;
+        double phase = 0.0;
+
+        for (int i = 0; i < 200000; ++i)
+        {
+            // Deliberately hot, low-frequency-heavy signal: the transformer
+            // core is driven hardest here.
+            const float in = 1.8f * (float) std::sin (phase)
+                             + 0.5f * (float) std::sin (phase * 0.07);
+            phase += 2.0 * juce::MathConstants<double>::pi * 180.0 / sr;
+
+            const float y = stage.process (in, 1.0f, (float) sr);
+            finite = finite && std::isfinite (y);
+            peak = juce::jmax (peak, std::abs (y));
+        }
+
+        check (finite && peak <= 1.0f, "analog: output stage is bounded to the rails (+/-1)");
+
+        // A silent input must still show the modelled noise floor, and it
+        // must stay well below the music.
+        analog::OutputStage quiet;
+        quiet.prepare ((float) sr, 8.0f, 18000.0f);
+        quiet.setNoise (-104.0f, -112.0f);
+
+        double energy = 0.0;
+
+        for (int i = 0; i < 48000; ++i)
+        {
+            const float y = quiet.process (0.0f, 0.0f, (float) sr);
+            energy += (double) y * (double) y;
+        }
+
+        const double noiseRms = std::sqrt (energy / 48000.0);
+        check (noiseRms > 0.0 && noiseRms < 1.0e-3,
+               "analog: hiss floor is present but below -60 dBFS");
     }
 
     std::printf ("\nRomplerTests: %d checks, %d failures\n", checks, failures);

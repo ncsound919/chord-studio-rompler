@@ -5,6 +5,7 @@
 #include "GrainCloud.h"
 #include "StretchStage.h"
 #include "Modulation.h"
+#include "AnalogCore.hpp"
 
 namespace romp
 {
@@ -68,6 +69,21 @@ namespace romp
         int getStretchLatencySamples() const noexcept            { return stretch.getLatencySamples(); }
         bool isUsingStretch() const noexcept;
 
+        // --- analog character -------------------------------------------------
+        // 0 = laboratory-matched unit, 1 = a real voice board's spread. Seeded
+        // per voice, so the same voice is always the same "unit".
+        void setComponentSpread (float spread);
+        float getComponentSpread() const noexcept                { return componentSpread; }
+
+        // Shared engine rail (one analog::PowerSupply for the whole synth).
+        void setPowerSupply (const analog::PowerSupply& supply) noexcept
+        {
+            psuPitchCents    = supply.pitchCents();
+            psuCutoffScale   = supply.cutoffScale();
+            psuGainScale     = supply.gainScale();
+        }
+        float getPsuGainScale() const noexcept                   { return psuGainScale; }
+
         void requestFastRelease();
         float getActivityLevel() const noexcept { return envelopeLevel; }
 
@@ -90,6 +106,10 @@ namespace romp
 
         void  updateModulation (int chunkSamples);
         bool  generateChunk (juce::AudioBuffer<float>& scratch, int numSamples);
+        void  refreshTolerance();
+        void  resetAnalogState() noexcept;
+        float servo (float x, int channel) noexcept;
+        float slewLimit (float x, int channel) noexcept;
 
         SampleSourcePtr source;
         const SampleSource* pendingSource = nullptr;
@@ -154,6 +174,25 @@ namespace romp
         bool granularReleasing = false;
         int stretchEndCounter = 0;
         float envelopeLevel = 0.0f;
+
+        // --- analog voice chain ---------------------------------------------
+        // Component spread between voices (pitch/level/pan/cutoff/envelope).
+        int   voiceSeed = 1;
+        float componentSpread = 0.30f;
+        analog::Tolerance tolerance;
+        bool  toleranceValid = false;
+
+        // Master-supply offsets for this block (shared analog::PowerSupply).
+        float psuPitchCents = 0.0f;
+        float psuCutoffScale = 1.0f;
+        float psuGainScale = 1.0f;
+
+        // One VCA / reconstruction filter / servo per output channel: a real
+        // board has a separate VCA per side, and the thump must not differ
+        // between channels or the stereo image collapses at note-on.
+        analog::AnalogVca vca[2];
+        analog::OtaFilter  recon[2];
+        float servoX[2] {}, servoY[2] {}, slewZ[2] {};
 
         juce::AudioBuffer<float> stretchIn, stretchOut, voiceScratch;
         std::vector<float> envScratch;

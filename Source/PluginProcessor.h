@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include "SampleSource.h"
 #include "RomplerSynthesiser.h"
+#include "AnalogCore.hpp"
 
 namespace romp
 {
@@ -92,6 +93,14 @@ namespace romp
 
         juce::dsp::Limiter<float> limiter;
         std::array<float, 2> dcX {}, dcY {};
+
+        // Shared analog power supply: one unregulated rail for the whole
+        // engine, so a dense chord sags pitch/cutoff/gain and recovers.
+        analog::PowerSupply psu;
+        // Master output stage (coupling cap, leakage-inductance HF loss,
+        // transformer core, hiss, hum, rails). Self-contained: see
+        // analog/AnalogCore.hpp.
+        std::array<analog::OutputStage, 2> outputStage;
 
         // Published to the audio thread as raw atomic pointers. The message
         // thread keeps a strong reference (the pin vectors below) until no voice

@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "SamplePlayerVoice.h"
+#include "RootNote.h"
 
 #include <algorithm>
 #include <limits>
@@ -238,6 +239,20 @@ namespace romp
         dcX.fill (0.0f);
         dcY.fill (0.0f);
 
+        // Analog rails and output stage. Noise/hum sit far below the music
+        // (-104 dBFS / -112 dBFS) so they read as "alive", not as a fault.
+        psu.prepare ((float) sampleRate);
+        psu.reset();
+
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            outputStage[(size_t) ch].prepare ((float) sampleRate, 8.0f, 18000.0f);
+            outputStage[(size_t) ch].setNoise (-104.0f, -112.0f);
+        }
+
+        // Decorrelate the two noise generators; a shared seed is mono hiss.
+        outputStage[1].noise.seed (0x51ED2701u);
+
         updateReportedLatency();
     }
 
@@ -324,11 +339,18 @@ namespace romp
 
         const float modWheel = (float) synth.getCachedController (1, 1) / 127.0f;
 
+        // Per-voice component spread. The panel "Drift" control sets it; even
+        // at 0 the board keeps a 30% spread so the instrument is never
+        // mathematically perfect.
+        const float drift = juce::jlimit (0.0f, 1.0f, p.grainDrift->load());
+        const float componentSpread = 0.30f + 0.70f * drift;
+
         for (auto* v : voiceArray)
         {
             if (v == nullptr)
                 continue;
 
+            v->setComponentSpread (componentSpread);
             v->setAdsrParameters (adsrParams);
             v->setFilterEnvParameters (fenv);
             v->setSustainMode (sustainMode);
@@ -368,6 +390,26 @@ namespace romp
 
         pushParamsToVoices();
 
+        // One supply for the whole engine: tick it with the current voice
+        // demand, then hand every voice the same rail offsets for this block.
+        // The supply model is defined per sample, so advance it once per
+        // sample (a sqrt and a lerp each) rather than once per block: a
+        // per-block tick would stretch the 4 ms attack by the block length.
+        {
+            float demand = 0.0f;
+
+            for (auto* v : voiceArray)
+                if (v != nullptr && v->isVoiceActive())
+                    demand += v->getActivityLevel() * 0.26f;
+
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+                psu.tick (demand);
+
+            for (auto* v : voiceArray)
+                if (v != nullptr)
+                    v->setPowerSupply (psu);
+        }
+
         synth.renderNextBlock (buffer, midiMessages, 0, buffer.getNumSamples());
 
         buffer.applyGain (p.volume->load());
@@ -399,6 +441,25 @@ namespace romp
         juce::dsp::AudioBlock<float> block (buffer);
         juce::dsp::ProcessContextReplacing<float> ctx (block);
         limiter.process (ctx);
+
+        // Analog master output stage: coupling cap, transformer core
+        // saturation (low frequencies drive the core hardest), hiss, mains
+        // hum, and the supply rails as a final hard limit.
+        const float fs = (float) juce::jmax (8000.0, getSampleRate());
+        const float drive = juce::jlimit (0.0f, 1.0f, 0.12f * p.volume->load());
+
+        for (int ch = 0; ch < juce::jmin (numCh, 2); ++ch)
+        {
+            auto* d = buffer.getWritePointer (ch);
+            auto& stage = outputStage[(size_t) ch];
+
+            for (int i = 0; i < numS; ++i)
+            {
+                // The stage owns the coupling cap, leakage-inductance HF loss,
+                // transformer core, noise and rails.
+                d[i] = stage.process (d[i], drive, fs);
+            }
+        }
     }
 
     juce::AudioProcessorEditor* RomplerAudioProcessor::createEditor()
@@ -433,6 +494,10 @@ namespace romp
         source->sampleRate = reader->sampleRate > 0.0 ? reader->sampleRate : 44100.0;
         source->name = file.getFileNameWithoutExtension();
         source->sourcePath = file.getFullPathName();
+        // ROM-derived packs encode the recorded note in the filename
+        // (piano_C4.wav, piano_060.wav). Without it every sample is treated as
+        // C4 and repitched from the wrong root.
+        source->rootNote = rootNoteFromFileName (source->name, 60);
         source->buffer.setSize (numChannels, numSamples);
         reader->read (&source->buffer, 0, numSamples, 0, true, true);
 

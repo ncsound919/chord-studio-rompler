@@ -1,14 +1,25 @@
 #include "SamplePlayerVoice.h"
 
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace romp
 {
+    namespace
+    {
+        // Deterministic per-voice seeds: voice N is always "the same unit" for
+        // a given construction order, which keeps offline renders reproducible.
+        std::atomic<int> gNextVoiceSeed { 1 };
+    }
+
     SamplePlayerVoice::SamplePlayerVoice()
+        : voiceSeed (gNextVoiceSeed.fetch_add (1, std::memory_order_relaxed))
     {
         adsr.setParameters (adsrParams);
         filterAdsr.setParameters (filterAdsrParams);
         vcf.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
+        refreshTolerance();
     }
 
     void SamplePlayerVoice::prepare (double sampleRate, int maxBlockSize, int numChannels)
@@ -31,6 +42,61 @@ namespace romp
         spec.numChannels = (juce::uint32) juce::jmax (2, configuredChannels);
         vcf.prepare (spec);
         vcf.reset();
+
+        resetAnalogState();
+    }
+
+    void SamplePlayerVoice::refreshTolerance()
+    {
+        tolerance = analog::Tolerance::forVoice ((std::uint32_t) voiceSeed, componentSpread);
+        toleranceValid = true;
+    }
+
+    void SamplePlayerVoice::setComponentSpread (float spread)
+    {
+        const float s = juce::jlimit (0.0f, 1.0f, spread);
+
+        if (! toleranceValid || std::abs (s - componentSpread) > 1.0e-4f)
+        {
+            componentSpread = s;
+            refreshTolerance();
+        }
+    }
+
+    void SamplePlayerVoice::resetAnalogState() noexcept
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            vca[i].reset();
+            recon[i].reset();
+            servoX[i] = servoY[i] = 0.0f;
+            slewZ[i] = 0.0f;
+        }
+    }
+
+    // 1.6 Hz one-pole high-pass, the DC servo of the output buffer. A sample
+    // that carries a DC offset (or an asymmetric one-shot) would otherwise
+    // push the VCA's operating point around.
+    float SamplePlayerVoice::servo (float x, int channel) noexcept
+    {
+        const int c = juce::jlimit (0, 1, channel);
+        constexpr float r = 0.99976f;   // ~1.6 Hz at 48 kHz
+        const float y = x - servoX[c] + r * servoY[c];
+        servoX[c] = x;
+        servoY[c] = y;
+        return y;
+    }
+
+    // Finite slew rate of the output stage. Full scale in one sample is the
+    // limit of a very fast op-amp; only extreme HF content is affected, which
+    // is exactly the "soft top" a real reconstruction stage has.
+    float SamplePlayerVoice::slewLimit (float x, int channel) noexcept
+    {
+        const int c = juce::jlimit (0, 1, channel);
+        constexpr float maxStep = 1.0f;
+        const float d = juce::jlimit (-maxStep, maxStep, x - slewZ[c]);
+        slewZ[c] += d;
+        return slewZ[c];
     }
 
     void SamplePlayerVoice::setLoopPoints (double startNormalised, double endNormalised)
@@ -155,9 +221,24 @@ namespace romp
         lfoPhase[0] = lfoPhase[1] = 0.0;
 
         vcf.reset();
+        resetAnalogState();
+
+        if (! toleranceValid)
+            refreshTolerance();
+
+        // Envelope-time spread: two units of the same board never charge their
+        // timing capacitors at exactly the same rate.
+        auto scaledEnv = [this] (juce::ADSR::Parameters p)
+        {
+            const float t = juce::jlimit (0.85f, 1.15f, tolerance.envPct);
+            p.attack  = juce::jlimit (0.0f, 20.0f, p.attack * t);
+            p.decay   = juce::jlimit (0.0f, 20.0f, p.decay * t);
+            p.release = juce::jlimit (0.0f, 20.0f, p.release * t);
+            return p;
+        };
 
         filterAdsr.setSampleRate (getSampleRate());
-        filterAdsr.setParameters (filterAdsrParams);
+        filterAdsr.setParameters (scaledEnv (filterAdsrParams));
         filterAdsr.reset();
         filterAdsr.noteOn();
 
@@ -175,7 +256,7 @@ namespace romp
         }
 
         adsr.setSampleRate (getSampleRate());
-        adsr.setParameters (adsrParams);
+        adsr.setParameters (scaledEnv (adsrParams));
         adsr.reset();
         adsr.noteOn();
     }
@@ -323,24 +404,45 @@ namespace romp
         }
 
         const double cutoff = filterSettings.cutoffHz
-                              * std::pow (2.0, filterSettings.envAmountOct * (double) fenv
-                                              + filterSettings.keyTrack * (double) src[(int) ModSource::keyTrack]
-                                              + modCutoffOct);
+                               * (1.0 + (double) tolerance.cutoffPct)
+                               * (double) psuCutoffScale
+                               * std::pow (2.0, filterSettings.envAmountOct * (double) fenv
+                                               + filterSettings.keyTrack * (double) src[(int) ModSource::keyTrack]
+                                               + modCutoffOct);
 
         vcf.setType ((juce::dsp::StateVariableTPTFilterType) (int) filterSettings.type);
         vcf.setCutoffFrequency ((float) juce::jlimit (20.0, juce::jmin (20000.0, sr * 0.49), cutoff));
-        vcf.setResonance ((float) juce::jlimit (0.1, 10.0, filterSettings.resonance + modResonance));
+        vcf.setResonance ((float) juce::jlimit (0.1, 10.0,
+                                                filterSettings.resonance * (double) tolerance.resPct
+                                                    + modResonance));
+
+        // Reconstruction stage: a 2-pole OTA low-pass after the sample reader.
+        // Velocity opens it up, so a soft hit is darker than a hard one, and
+        // the component trim makes no two voices equally bright.
+        {
+            const float velLinear = std::sqrt (juce::jlimit (0.0f, 1.0f, velocityGain));
+            const double nyquistLimit = sr * 0.45;
+            const double baseCut = nyquistLimit * (0.25 + 0.75 * (double) velLinear);
+            const double reconCut = juce::jlimit (2000.0, nyquistLimit,
+                                                  baseCut * (1.0 + 0.5 * (double) tolerance.cutoffPct));
+
+            for (int ch = 0; ch < 2; ++ch)
+                recon[ch].set ((float) reconCut, 0.05f, 0.10f, (float) sr);
+        }
+
+        // Static tuning trim + shared-rail sag, both in cents.
+        const double pitchTrimSemis = ((double) tolerance.pitchCents + (double) psuPitchCents) / 100.0;
 
         if (isUsingStretch())
         {
             readRate = baseReadRate;
             currentMipRatio = baseReadRate;
             stretch.setTransposeSemitones ((float) ((double) (currentMidiNote - source->rootNote)
-                                                    + bendSemitones + modPitchSemis));
+                                                    + bendSemitones + modPitchSemis + pitchTrimSemis));
         }
         else
         {
-            readRate = baseReadRate * std::pow (2.0, modPitchSemis / 12.0);
+            readRate = baseReadRate * std::pow (2.0, (modPitchSemis + pitchTrimSemis) / 12.0);
             currentMipRatio = readRate;
         }
 
@@ -352,6 +454,9 @@ namespace romp
 
     bool SamplePlayerVoice::generateChunk (juce::AudioBuffer<float>& scratch, int numSamples)
     {
+        // Stale envelope values must never shape a partial block.
+        std::fill_n (envScratch.begin(), numSamples, 0.0f);
+
         if (sustainMode == SustainMode::granular)
         {
             for (int i = 0; i < numSamples; ++i)
@@ -360,7 +465,9 @@ namespace romp
             if (numSamples > 0)
                 envelopeLevel = envScratch[(size_t) (numSamples - 1)];
 
-            cloud.render (scratch, 0, numSamples, envScratch.data(), 1.0f);
+            // The analog VCA is applied in renderNextBlock, so the cloud adds
+            // its raw grains here and the exponential VCA law shapes them.
+            cloud.render (scratch, 0, numSamples, nullptr, 1.0f);
 
             if (granularReleasing && ! cloud.hasActiveGrains())
                 return false;
@@ -408,10 +515,10 @@ namespace romp
             {
                 const float env = adsr.isActive() ? adsr.getNextSample() : 0.0f;
                 envelopeLevel = env;
-                const float v = stretchOut.getSample (0, i) * env;
-                scratch.addSample (0, i, v);
+                envScratch[(size_t) i] = env;
+                scratch.addSample (0, i, stretchOut.getSample (0, i));
                 scratch.addSample (juce::jmin (1, scratch.getNumChannels() - 1), i,
-                                   stretchOut.getSample (1, i) * env);
+                                   stretchOut.getSample (1, i));
             }
 
             if (ended && ! looping)
@@ -440,6 +547,7 @@ namespace romp
 
             const float env = adsr.getNextSample();
             envelopeLevel = env;
+            envScratch[(size_t) i] = env;
 
             float declick = 1.0f;
 
@@ -448,7 +556,7 @@ namespace romp
                                         (float) (((double) len - 1.0 - position) / (double) declickSamples));
 
             for (int ch = 0; ch < scratch.getNumChannels(); ++ch)
-                scratch.addSample (ch, i, readLooped (ch, position, currentMipRatio) * env * declick);
+                scratch.addSample (ch, i, readLooped (ch, position, currentMipRatio) * declick);
 
             position += readRate;
 
@@ -500,19 +608,36 @@ namespace romp
             const bool alive = generateChunk (voiceScratch, n);
 
             const float driveGain = 1.0f + 4.0f * (float) filterSettings.drive;
-            const float outGain = voiceGain() * modLevel;
+            const float outGain = voiceGain() * modLevel * psuGainScale * tolerance.levelPct;
+            const float panL = juce::jlimit (0.5f, 1.5f, 1.0f - tolerance.panOffset);
+            const float panR = juce::jlimit (0.5f, 1.5f, 1.0f + tolerance.panOffset);
 
             for (int k = 0; k < n; ++k)
             {
+                const float cv = envScratch[(size_t) k];
+
                 for (int ch = 0; ch < dstChannels; ++ch)
                 {
                     const int sc = juce::jmin (ch, scratchChannels - 1);
+                    const int ac = juce::jmin (ch, 1);
                     float s = voiceScratch.getSample (sc, k);
 
                     if (filterSettings.drive > 0.0)
                         s = std::tanh (s * driveGain);
 
                     s = vcf.processSample (sc, s);
+
+                    // Analog output path: finite slew -> DC servo ->
+                    // 2-pole reconstruction filter -> exponential VCA.
+                    s = slewLimit (s, ac);
+                    s = servo (s, ac);
+
+                    float bp = 0.0f, hp = 0.0f;
+                    s = recon[ac].process (s, bp, hp);
+
+                    s = vca[ac].apply (s, cv, -94.0f);
+
+                    s *= (ch == 0 ? panL : panR);
                     outputBuffer.addSample (ch, startSample + done + k, s * outGain);
                 }
             }

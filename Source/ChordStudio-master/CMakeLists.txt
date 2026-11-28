@@ -195,6 +195,7 @@ add_library(chord_theory STATIC
     Source/audio/fm/FMSynth.cpp
     Source/audio/fm/ModEngine.cpp
     Source/audio/fm/PatchLibrary.cpp
+    Source/audio/fm/Dx7FactoryPatches.cpp
     Source/chords/Chord.cpp
     Source/chords/ChordSymbol.cpp
     Source/chords/ChordDetector.cpp
@@ -403,6 +404,7 @@ target_sources(ChordStudioProbe PRIVATE
     Source/audio/fm/FMSynth.cpp
     Source/audio/fm/ModEngine.cpp
     Source/audio/fm/PatchLibrary.cpp
+    Source/audio/fm/Dx7FactoryPatches.cpp
     Source/drums/DrumProgram.cpp
     Source/drums/StepSequencer.cpp
     Source/drums/VoiceAllocator.cpp)
@@ -476,6 +478,7 @@ target_sources(ChordHostPluginTests PRIVATE
     Source/audio/fm/FMSynth.cpp
     Source/audio/fm/ModEngine.cpp
     Source/audio/fm/PatchLibrary.cpp
+    Source/audio/fm/Dx7FactoryPatches.cpp
     Source/drums/DrumProgram.cpp
     Source/drums/StepSequencer.cpp
     Source/drums/VoiceAllocator.cpp
@@ -635,6 +638,7 @@ target_sources(ChordProjectTests PRIVATE
     Source/audio/fm/FMSynth.cpp
     Source/audio/fm/ModEngine.cpp
     Source/audio/fm/PatchLibrary.cpp
+    Source/audio/fm/Dx7FactoryPatches.cpp
     Source/drums/DrumProgram.cpp
     Source/drums/StepSequencer.cpp
     Source/drums/VoiceAllocator.cpp)

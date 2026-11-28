@@ -20,17 +20,20 @@ if(JUCE_DIR)
     if(NOT EXISTS "${JUCE_DIR}/CMakeLists.txt")
         message(FATAL_ERROR "JUCE not found at '${JUCE_DIR}'. Pass -DJUCE_DIR=<path>.")
     endif()
+    # An externally supplied tree is not in the build graph yet, so add it here.
+    add_subdirectory("${JUCE_DIR}" "${CMAKE_BINARY_DIR}/JUCE" EXCLUDE_FROM_ALL)
 else()
     include(FetchContent)
     FetchContent_Declare(JUCE
         GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
         GIT_TAG 8.0.14
         GIT_SHALLOW TRUE)
+    # FetchContent_MakeAvailable already adds the JUCE subdirectory, which
+    # creates its targets. Adding it again below used to fail every fresh
+    # configure with "add_library cannot create target ... already exists".
     FetchContent_MakeAvailable(JUCE)
     set(JUCE_DIR "${juce_SOURCE_DIR}")
 endif()
-
-add_subdirectory("${JUCE_DIR}" "${CMAKE_BINARY_DIR}/JUCE" EXCLUDE_FROM_ALL)
 
 # ---------------------------------------------------------------------------
 # Web UI assets embedded via BinaryData.

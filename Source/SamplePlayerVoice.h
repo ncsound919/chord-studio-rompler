@@ -101,7 +101,7 @@ namespace romp
         float readLooped (int channel, double pos, double rate) const noexcept;
         void  computeBaseReadRate();
         void  resolveLoopForSource();
-        SampleSourcePtr pickSource();
+        SampleSourcePtr pickSource (int note);
         float voiceGain() const noexcept { return level * velocityGain * expressionGain; }
 
         void  updateModulation (int chunkSamples);

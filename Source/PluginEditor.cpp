@@ -10,8 +10,9 @@ namespace romp
         : AudioProcessorEditor (&p), processor (p)
     {
         setResizable (true, true);
-        setResizeLimits (720, 460, 1600, 1000);
-        setSize (980, 620);
+        // Protocol scale contract: standard 1320x780, compact 1120x660.
+        setResizeLimits (1120, 660, 1600, 1000);
+        setSize (1320, 780);
 
         auto opts = buildWebOptions();
 
@@ -28,7 +29,7 @@ namespace romp
         {
             fallback = std::make_unique<juce::Label>();
             fallback->setJustificationType (juce::Justification::centred);
-            fallback->setColour (juce::Label::textColourId, juce::Colour (0xffe6e8ea));
+            fallback->setColour (juce::Label::textColourId, juce::Colour (0xfff1eee7));
             fallback->setText ("Chord Studio Rompler needs the Microsoft Edge WebView2 Runtime.\n"
                                "Install it from https://go.microsoft.com/fwlink/p/?LinkId=2124703 "
                                "and reopen the plugin.",
@@ -43,7 +44,7 @@ namespace romp
 
     void RomplerAudioProcessorEditor::paint (juce::Graphics& g)
     {
-        g.fillAll (juce::Colour (0xff0e0f11));
+        g.fillAll (juce::Colour (0xff0e0e11));
     }
 
     void RomplerAudioProcessorEditor::resized()
@@ -170,6 +171,144 @@ namespace romp
                    .withNativeFunction ("prevSample", [this] (const Args&, Completion done)
                                         {
                                             processor.stepBrowserSample (-1);
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("setChord", [this] (const Args& a, Completion done)
+                                        {
+                                            if (! a.isEmpty())
+                                                processor.getChordProgression().fromVar (a[0]);
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("setChordStep", [this] (const Args& a, Completion done)
+                                        {
+                                            if (a.size() >= 2 && a[1].isObject())
+                                            {
+                                                const int index = (int) a[0];
+                                                auto* o = a[1].getDynamicObject();
+                                                if (o != nullptr)
+                                                {
+                                                    auto snap = processor.getChordProgression().getSnapshot();
+                                                    if (index >= 0 && index < romp::kChordSteps)
+                                                    {
+                                                        auto step = snap.steps[(size_t) index];
+                                                        if (o->hasProperty ("root")) step.root = ((int) o->getProperty ("root") % 12 + 12) % 12;
+                                                        if (o->hasProperty ("quality")) step.quality = juce::jlimit (0, (int) romp::chordQualities().size() - 1, (int) o->getProperty ("quality"));
+                                                        if (o->hasProperty ("octave")) step.octave = juce::jlimit (1, 6, (int) o->getProperty ("octave"));
+                                                        if (o->hasProperty ("inversion")) step.inversion = juce::jlimit (0, 3, (int) o->getProperty ("inversion"));
+                                                        if (o->hasProperty ("enabled")) step.enabled = (bool) o->getProperty ("enabled");
+                                                        processor.getChordProgression().setStep (index, step);
+                                                    }
+                                                }
+                                            }
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("triggerChordStep", [this] (const Args& a, Completion done)
+                                        {
+                                            const int index = a.size() > 0 ? (int) a[0] : 0;
+                                            const float vel = a.size() > 1 ? (float) (double) a[1] : 0.8f;
+                                            const bool on = a.size() > 2 ? (bool) a[2] : true;
+                                            processor.getChordProgression().triggerStep (index, vel, on);
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("setChordEnabled", [this] (const Args& a, Completion done)
+                                        {
+                                            if (! a.isEmpty())
+                                                processor.getChordProgression().setEnabled ((bool) a[0]);
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("setChordMode", [this] (const Args& a, Completion done)
+                                        {
+                                            if (! a.isEmpty())
+                                                processor.getChordProgression().setMode ((int) a[0]);
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("setChordLength", [this] (const Args& a, Completion done)
+                                        {
+                                            if (! a.isEmpty())
+                                                processor.getChordProgression().setLength ((int) a[0]);
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("setChordRate", [this] (const Args& a, Completion done)
+                                        {
+                                            if (! a.isEmpty())
+                                                processor.getChordProgression().setRateIndex ((int) a[0]);
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("setChordInputMode", [this] (const Args& a, Completion done)
+                                        {
+                                            if (! a.isEmpty())
+                                                processor.getChordProgression().setInputMode ((int) a[0]);
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("setChordKey", [this] (const Args& a, Completion done)
+                                        {
+                                            if (a.size() >= 2)
+                                            {
+                                                processor.getChordProgression().setKeyRoot ((int) a[0]);
+                                                processor.getChordProgression().setKeyScale ((int) a[1]);
+                                            }
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("setChordStyle", [this] (const Args& a, Completion done)
+                                        {
+                                            if (! a.isEmpty())
+                                                processor.getChordProgression().setStyleIndex ((int) a[0]);
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("setChordSeed", [this] (const Args& a, Completion done)
+                                        {
+                                            if (! a.isEmpty())
+                                                processor.getChordProgression().setGenSeed ((int) a[0]);
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("generateChordProgression", [this] (const Args& a, Completion done)
+                                        {
+                                            auto& chord = processor.getChordProgression();
+                                            auto snap = chord.getSnapshot();
+                                            const int style = a.size() > 0 ? (int) a[0] : snap.styleIndex;
+                                            const int keyRoot = a.size() > 1 ? (int) a[1] : snap.keyRoot;
+                                            const int keyScale = a.size() > 2 ? (int) a[2] : snap.keyScale;
+                                            const int seed = a.size() > 3 ? (int) a[3] : snap.genSeed;
+                                            const int length = a.size() > 4 ? (int) a[4] : snap.length;
+                                            chord.generateProgression (style, keyRoot, keyScale, seed, length);
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("randomizeChordProgression", [this] (const Args& a, Completion done)
+                                        {
+                                            const float amount = a.size() > 0 ? (float) (double) a[0] : 0.5f;
+                                            const bool keepKey = a.size() > 1 ? (bool) a[1] : true;
+                                            const int seed = a.size() > 2 ? (int) a[2] : juce::Random::getSystemRandom().nextInt (10000);
+                                            processor.getChordProgression().randomizeProgression (amount, keepKey, seed);
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("setBandSettings", [this] (const Args& a, Completion done)
+                                        {
+                                            if (a.size() > 0) processor.setBandId (a[0].toString());
+                                            if (a.size() > 1) processor.setBandRole (a[1].toString());
+                                            if (a.size() > 2) processor.setBandInstrument (a[2].toString());
+                                            if (a.size() > 3) processor.setBandFollow ((bool) a[3]);
+                                            if (a.size() > 4) processor.setBandLeader ((bool) a[4]);
+                                            processor.publishBandState();
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("setBandLeader", [this] (const Args& a, Completion done)
+                                        {
+                                            processor.setBandLeader (a.isEmpty() ? true : (bool) a[0]);
+                                            done (processor.buildUiState());
+                                        })
+                   .withNativeFunction ("setChordArticulation", [this] (const Args& a, Completion done)
+                                        {
+                                            auto& c = processor.getChordProgression();
+                                            auto snap = c.getSnapshot();
+                                            const float gate = a.size() > 0 ? (float) (double) a[0] : snap.gate;
+                                            const int strum = a.size() > 1 ? (int) a[1] : snap.strumMs;
+                                            const float hum = a.size() > 2 ? (float) (double) a[2] : snap.humanize;
+                                            const int play = a.size() > 3 ? (int) a[3] : snap.playMode;
+                                            const bool bass = a.size() > 4 ? (bool) a[4] : snap.bassSplit;
+                                            const float swing = a.size() > 5 ? (float) (double) a[5] : snap.swing;
+                                            const int curve = a.size() > 6 ? (int) a[6] : snap.velCurve;
+                                            const int thum = a.size() > 7 ? (int) a[7] : snap.timingHumanizeMs;
+                                            c.setArticulation (gate, strum, hum, play, bass, swing, curve, thum);
                                             done (processor.buildUiState());
                                         });
 

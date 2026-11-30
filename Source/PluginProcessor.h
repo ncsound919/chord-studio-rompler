@@ -4,6 +4,8 @@
 #include "SampleSource.h"
 #include "RomplerSynthesiser.h"
 #include "AnalogCore.hpp"
+#include "ChordProgression.h"
+#include "BandCoordinator.h"
 
 namespace romp
 {
@@ -50,6 +52,23 @@ namespace romp
 
         juce::var buildUiState() const;
 
+        ChordProgression& getChordProgression() { return chordProgression; }
+        const ChordProgression& getChordProgression() const { return chordProgression; }
+
+        const juce::String& getInstanceId() const { return instanceId; }
+        const juce::String& getBandId() const { return bandId; }
+        const juce::String& getBandRole() const { return bandRole; }
+        const juce::String& getBandInstrument() const { return bandInstrument; }
+        bool isBandLeader() const { return bandLeader; }
+        bool isBandFollow() const { return bandFollow; }
+        void setBandId (const juce::String& v) { bandId = v.isEmpty() ? "Default" : v; }
+        void setBandRole (const juce::String& v) { bandRole = v.isEmpty() ? "keys" : v; }
+        void setBandInstrument (const juce::String& v) { bandInstrument = v.isEmpty() ? "Rompler" : v; }
+        void setBandLeader (bool v);
+        void setBandFollow (bool v) { bandFollow = v; }
+        juce::var getBandStateVar() const;
+        void publishBandState() const;
+
         static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     private:
@@ -59,6 +78,8 @@ namespace romp
         void publishSource (const SampleSourcePtr& newSource);
         void computePeaks (const SampleSource& source);
         void buildPool();
+        void buildAutoMap();
+        void updatePlayMode();
 
         void cacheParamPointers();
         void updateReportedLatency();
@@ -125,13 +146,27 @@ namespace romp
         int browserIndex = 0;
         juce::String loadedSampleName;
         juce::String lastError;
+        juce::String autoMapInfo;
         int lastGenMode = -1;
+
+        ChordProgression chordProgression;
+
+        juce::String instanceId = juce::Uuid().toString();
+        juce::String bandId = "Default";
+        juce::String bandRole = "keys";
+        juce::String bandInstrument = "Rompler";
+        bool bandLeader = false;
+        bool bandFollow = true;
+        int bandSyncCounter = 0;
 
         std::vector<float> peakMin, peakMax;
         static constexpr int kPeakBuckets = 256;
         static constexpr int kRetainedSources = 16;
         static constexpr int kGenPoolSize = 8;
-        static constexpr int kMaxScanFiles = 2000;
+        // Folder scan cap. Set high enough to list an entire sound bank (e.g.
+        // E:\Soundbanks\Rompler); memory is still bounded because only one
+        // sample + a small gen pool are decoded at a time.
+        static constexpr int kMaxScanFiles = 16384;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RomplerAudioProcessor)
     };

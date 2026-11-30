@@ -25,11 +25,23 @@ namespace romp
 
         @returns the MIDI note number, or `fallback` when no token is found.
     */
-    inline int rootNoteFromFileName (const juce::String& fileName, int fallback = 60)
+    inline int rootNoteFromFileName (const juce::String& fileName, int fallback = 60,
+                                     bool* found = nullptr)
     {
         const auto base = fileName.upToLastOccurrenceOf (".", false, false);
         const int n = base.length();
         int result = fallback;
+
+        if (found != nullptr)
+            *found = false;
+
+        auto setResult = [&] (int value)
+        {
+            result = value;
+
+            if (found != nullptr)
+                *found = true;
+        };
 
         auto isSeparator = [] (juce::juce_wchar c)
         {
@@ -87,7 +99,7 @@ namespace romp
                 }
 
                 if (digits > 0 && value >= 0 && value <= 127)
-                    result = value;
+                    setResult (value);
             }
 
             // --- note name: C4 / F#3 / Bb2 / C-1 --------------------------
@@ -145,7 +157,7 @@ namespace romp
                                 + (base[i + 2] - '0');
 
                 if (value >= 0 && value <= 127)
-                    result = value;
+                    setResult (value);
             }
         }
 

@@ -75,10 +75,14 @@ target_sources(Rompler PRIVATE
     Source/PluginEditor.cpp
     Source/SampleSource.cpp
     Source/SamplePlayerVoice.cpp
+    Source/SampleAnalysis.cpp
     Source/GrainCloud.cpp
-    Source/StretchStage.cpp)
+    Source/StretchStage.cpp
+    ../shared/chord-engine/src/ChordProgression.cpp
+    ../shared/chord-engine/src/BandCoordinator.cpp)
 
 target_include_directories(Rompler PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../shared/chord-engine/include/chord_engine"
     Source
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/signalsmith-stretch")
@@ -113,6 +117,7 @@ if(ROMPLER_BUILD_TESTS)
         tests/RomplerTests.cpp
         Source/SampleSource.cpp
         Source/SamplePlayerVoice.cpp
+        Source/SampleAnalysis.cpp
         Source/GrainCloud.cpp
         Source/StretchStage.cpp)
 
@@ -135,6 +140,39 @@ if(ROMPLER_BUILD_TESTS)
     if(BUILD_TESTING)
         add_test(NAME rompler_tests COMMAND $<TARGET_FILE:RomplerTests>)
     endif()
+
+    juce_add_console_app(RomplerChordTests PRODUCT_NAME "RomplerChordTests")
+    juce_generate_juce_header(RomplerChordTests)
+    target_sources(RomplerChordTests PRIVATE
+        tests/ChordTests.cpp
+        ../shared/chord-engine/src/ChordProgression.cpp
+        ../shared/chord-engine/src/BandCoordinator.cpp)
+    target_include_directories(RomplerChordTests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../shared/chord-engine/include/chord_engine
+        Source)
+    target_compile_definitions(RomplerChordTests PRIVATE
+        JUCE_USE_CURL=0
+        JUCE_DISPLAY_SPLASH_SCREEN=0
+        JUCE_STANDALONE_APPLICATION=1)
+    target_link_libraries(RomplerChordTests PRIVATE
+        juce::juce_core
+        juce::juce_events
+        juce::juce_audio_basics
+        PUBLIC
+        juce::juce_recommended_config_flags)
+    if(BUILD_TESTING)
+        add_test(NAME rompler_chord_tests COMMAND $<TARGET_FILE:RomplerChordTests>)
+    endif()
+
+    juce_add_console_app(RomplerChordExport PRODUCT_NAME "RomplerChordExport")
+    juce_generate_juce_header(RomplerChordExport)
+    target_sources(RomplerChordExport PRIVATE
+        tests/ChordMidiExport.cpp
+        ../shared/chord-engine/src/ChordProgression.cpp
+        ../shared/chord-engine/src/BandCoordinator.cpp)
+    target_include_directories(RomplerChordExport PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../shared/chord-engine/include/chord_engine Source)
+    target_compile_definitions(RomplerChordExport PRIVATE JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_STANDALONE_APPLICATION=1)
+    target_link_libraries(RomplerChordExport PRIVATE juce::juce_core juce::juce_events juce::juce_audio_basics PUBLIC juce::juce_recommended_config_flags)
 endif()
 
 # ---------------------------------------------------------------------------

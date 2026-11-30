@@ -18,6 +18,11 @@ namespace romp
         void setSoftLimit (int limit) noexcept { softLimit = juce::jmax (1, limit); }
         int getSoftLimit() const noexcept      { return softLimit; }
 
+        // Bass/lead sets cut off: every new note fast-releases the previous
+        // voice. Keys/pads leave this off so notes stack.
+        void setMono (bool shouldBeMono) noexcept { mono = shouldBeMono; }
+        bool isMono() const noexcept              { return mono; }
+
         int getCachedController (int channel, int cc) const noexcept
         {
             if (channel < 1 || channel > kChannels || cc < 0 || cc > 127)
@@ -46,8 +51,20 @@ namespace romp
                 }
             }
 
-            if (active >= softLimit && victim != nullptr)
+            if (mono)
+            {
+                for (int i = 0; i < getNumVoices(); ++i)
+                {
+                    auto* v = static_cast<SamplePlayerVoice*> (getVoice (i));
+
+                    if (v->isVoiceActive())
+                        v->requestFastRelease();
+                }
+            }
+            else if (active >= softLimit && victim != nullptr)
+            {
                 victim->requestFastRelease();
+            }
 
             juce::Synthesiser::noteOn (midiChannel, midiNoteNumber, velocity);
         }
@@ -64,6 +81,7 @@ namespace romp
     private:
         static constexpr int kChannels = 16;
         int softLimit = 12;
+        bool mono = false;
         int cachedCC[kChannels][128] = {};
     };
 }

@@ -2,9 +2,12 @@
 #include "PluginEditor.h"
 #include "SamplePlayerVoice.h"
 #include "RootNote.h"
+#include "SampleAnalysis.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
+#include <vector>
 
 namespace romp
 {
@@ -114,6 +117,7 @@ namespace romp
 
     RomplerAudioProcessor::~RomplerAudioProcessor()
     {
+        BandCoordinator::getInstance().unregister (instanceId);
         stopTimer();
     }
 
@@ -390,6 +394,34 @@ namespace romp
 
         pushParamsToVoices();
 
+        // Band relay: follow leader progression/chord state (low-rate, non-blocking).
+        bandSyncCounter += buffer.getNumSamples();
+        if (bandSyncCounter >= 4096)
+        {
+            bandSyncCounter = 0;
+            if (bandFollow && ! bandLeader)
+            {
+                auto leader = BandCoordinator::getInstance().getLeaderState (bandId);
+                if (leader.instanceId.isNotEmpty() && leader.instanceId != instanceId && leader.progression.isObject())
+                {
+                    chordProgression.fromVar (leader.progression);
+                }
+            }
+        }
+
+        // Chord progression: input detection/remap, UI triggers, and sequencer.
+        {
+            juce::MidiBuffer remappedMidi;
+            chordProgression.processInputMidi (midiMessages, remappedMidi, buffer.getNumSamples());
+
+            juce::MidiBuffer chordMidi;
+            chordProgression.drainTriggerEvents (chordMidi, buffer.getNumSamples());
+            chordProgression.processSequencer (chordMidi, buffer.getNumSamples(),
+                                               getSampleRate(), getPlayHead());
+            chordMidi.addEvents (remappedMidi, 0, buffer.getNumSamples(), 0);
+            midiMessages.swapWith (chordMidi);
+        }
+
         // One supply for the whole engine: tick it with the current voice
         // demand, then hand every voice the same rail offsets for this block.
         // The supply model is defined per sample, so advance it once per
@@ -494,10 +526,23 @@ namespace romp
         source->sampleRate = reader->sampleRate > 0.0 ? reader->sampleRate : 44100.0;
         source->name = file.getFileNameWithoutExtension();
         source->sourcePath = file.getFullPathName();
-        // ROM-derived packs encode the recorded note in the filename
-        // (piano_C4.wav, piano_060.wav). Without it every sample is treated as
-        // C4 and repitched from the wrong root.
-        source->rootNote = rootNoteFromFileName (source->name, 60);
+
+        // Root order: explicit filename note (piano_C4.wav, piano_060.wav),
+        // then pitch analysis, then C4 as the last resort. Analysis is what
+        // makes a folder of unlabelled one-shots play in tune.
+        bool explicitRoot = false;
+        int root = rootNoteFromFileName (source->name, 60, &explicitRoot);
+
+        if (! explicitRoot)
+        {
+            const int detected = detectRootNote (source->buffer, source->sampleRate);
+
+            if (detected >= 0)
+                root = detected;
+        }
+
+        source->rootNote = root;
+        source->rootExplicit = explicitRoot;
         source->buffer.setSize (numChannels, numSamples);
         reader->read (&source->buffer, 0, numSamples, 0, true, true);
 
@@ -584,6 +629,14 @@ namespace romp
             for (const auto& entry : juce::RangedDirectoryIterator (currentFolder, true, wildcards,
                                                                     juce::File::findFiles))
             {
+                // Skip convolution impulse responses: they are reverb IRs, not
+                // playable notes. (Kept in Overlay-Reverb, not rompler.)
+                const auto parent = entry.getFile().getParentDirectory().getFileName();
+                if (parent.equalsIgnoreCase ("IR Samples")
+                    || parent.equalsIgnoreCase ("IRs")
+                    || parent.equalsIgnoreCase ("IR"))
+                    continue;
+
                 files.push_back (entry.getFile());
 
                 if ((int) files.size() >= kMaxScanFiles)
@@ -609,9 +662,151 @@ namespace romp
         }
 
         loadSampleFile (folderFiles[0]);
+        updatePlayMode();
 
         if ((GenMode) (int) p.genMode->load() != GenMode::off)
             buildPool();
+        else
+            buildAutoMap();
+    }
+
+    void RomplerAudioProcessor::updatePlayMode()
+    {
+        // Category folders decide the articulation: bass and lead are mono and
+        // cut off, everything else stacks. The browser selection still works
+        // either way; this only changes note allocation.
+        const auto path = currentFolder.getFullPathName();
+
+        const bool mono = path.containsIgnoreCase ("bass")
+                       || path.containsIgnoreCase ("lead");
+
+        synth.setMono (mono);
+        synth.setSoftLimit (mono ? 1 : 16);
+    }
+
+    void RomplerAudioProcessor::buildAutoMap()
+    {
+        auto retirePool = [this]
+        {
+            if (heldPool != nullptr)
+            {
+                retiredPools.push_back ({ heldPool, juce::Time::getMillisecondCounterHiRes() });
+                heldPool.reset();
+            }
+
+            livePool.store (nullptr, std::memory_order_release);
+        };
+
+        const int n = folderFiles.size();
+
+        if (n < 2 || n > 256)
+        {
+            retirePool();
+            autoMapInfo = n > 256 ? "set too large to auto-map - open a subfolder" : juce::String();
+            return;
+        }
+
+        struct Candidate { int root = 60; int index = 0; };
+        std::vector<Candidate> candidates;
+
+        for (int i = 0; i < n; ++i)
+        {
+            const auto f = folderFiles[i];
+            bool explicitRoot = false;
+            int r = rootNoteFromFileName (f.getFileNameWithoutExtension(), -1, &explicitRoot);
+
+            if (! explicitRoot)
+                r = detectRootNoteFromFile (f, formats);
+
+            if (r >= 0)
+                candidates.push_back ({ r, i });
+        }
+
+        if (candidates.size() < 2)
+        {
+            retirePool();
+            autoMapInfo = "no pitched samples found";
+            return;
+        }
+
+        std::sort (candidates.begin(), candidates.end(),
+                   [] (const Candidate& a, const Candidate& b) { return a.root < b.root; });
+
+        std::vector<Candidate> unique;
+
+        for (const auto& c : candidates)
+            if (unique.empty() || unique.back().root != c.root)
+                unique.push_back (c);
+
+        if (unique.size() < 2)
+        {
+            retirePool();
+            autoMapInfo = "set has only one root";
+            return;
+        }
+
+        // Keep the map bounded: 24 zones is enough for smooth chromatic
+        // playback and keeps memory/analysis time predictable.
+        const int kZones = 24;
+        std::vector<Candidate> chosen;
+
+        if ((int) unique.size() <= kZones)
+        {
+            chosen = unique;
+        }
+        else
+        {
+            for (int j = 0; j < kZones; ++j)
+            {
+                const size_t idx = (size_t) std::lround ((double) j * (double) (unique.size() - 1)
+                                                        / (double) (kZones - 1));
+                chosen.push_back (unique[idx]);
+            }
+        }
+
+        auto view = std::make_shared<SamplePoolView>();
+
+        for (const auto& c : chosen)
+        {
+            juce::String error;
+
+            if (auto s = decodeFile (folderFiles[c.index], error))
+            {
+                view->sources.push_back (s);
+                KeyZone z;
+                z.source = s;
+                z.root = s->rootNote;
+                view->zones.push_back (z);
+            }
+        }
+
+        if (view->zones.size() < 2)
+        {
+            retirePool();
+            autoMapInfo = "auto-map failed (no decoded zones)";
+            return;
+        }
+
+        std::sort (view->zones.begin(), view->zones.end(),
+                   [] (const KeyZone& a, const KeyZone& b) { return a.root < b.root; });
+
+        for (size_t i = 0; i < view->zones.size(); ++i)
+        {
+            const int root = view->zones[i].root;
+            const int prev = i == 0 ? root - 12 : view->zones[i - 1].root;
+            const int next = i + 1 == view->zones.size() ? root + 12 : view->zones[i + 1].root;
+
+            view->zones[i].low  = i == 0 ? 0 : (prev + root + 1) / 2;
+            view->zones[i].high = i + 1 == view->zones.size() ? 127 : (root + next) / 2;
+        }
+
+        view->autoMapped = true;
+        retirePool();
+        heldPool = view;
+        livePool.store (view.get(), std::memory_order_release);
+
+        autoMapInfo = "auto-mapped " + juce::String ((int) view->zones.size())
+                    + " zones from " + juce::String ((int) candidates.size()) + " pitched files";
     }
 
     void RomplerAudioProcessor::buildPool()
@@ -659,6 +854,69 @@ namespace romp
         selectBrowserSample ((browserIndex + (delta % count) + count) % count);
     }
 
+    void RomplerAudioProcessor::setBandLeader (bool v)
+    {
+        bandLeader = v;
+        if (bandLeader)
+            BandCoordinator::getInstance().setLeader (bandId, instanceId);
+        publishBandState();
+    }
+
+    void RomplerAudioProcessor::publishBandState() const
+    {
+        BandMemberState m;
+        m.instanceId = instanceId;
+        m.bandId = bandId;
+        m.role = bandRole;
+        m.instrument = bandInstrument;
+        m.isLeader = bandLeader;
+        m.followBand = bandFollow;
+        m.lastSeenMs = juce::Time::getMillisecondCounterHiRes();
+        auto snap = chordProgression.getSnapshot();
+        m.hasChord = true;
+        m.keyRoot = snap.keyRoot;
+        m.keyScale = snap.keyScale;
+        m.styleIndex = snap.styleIndex;
+        m.currentStep = snap.currentStep;
+        m.length = snap.length;
+        m.detectedSymbol = chordProgression.getDetectedChord().symbol;
+        m.progression = chordProgression.toVar();
+        BandCoordinator::getInstance().registerOrUpdate (m);
+    }
+
+    juce::var RomplerAudioProcessor::getBandStateVar() const
+    {
+        auto snap = BandCoordinator::getInstance().getSnapshot (bandId, instanceId);
+        auto* root = new juce::DynamicObject();
+        root->setProperty ("bandId", bandId);
+        root->setProperty ("role", bandRole);
+        root->setProperty ("instrument", bandInstrument);
+        root->setProperty ("isLeader", bandLeader);
+        root->setProperty ("followBand", bandFollow);
+        root->setProperty ("instanceId", instanceId);
+        root->setProperty ("hasLeader", snap.hasLeader);
+        root->setProperty ("leaderId", snap.leader.instanceId);
+        root->setProperty ("leaderRole", snap.leader.role);
+        root->setProperty ("leaderInstrument", snap.leader.instrument);
+        root->setProperty ("leaderDetected", snap.leader.detectedSymbol);
+        juce::Array<juce::var> members;
+        for (const auto& m : snap.members)
+        {
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("instanceId", m.instanceId);
+            o->setProperty ("role", m.role);
+            o->setProperty ("instrument", m.instrument);
+            o->setProperty ("isLeader", m.isLeader);
+            o->setProperty ("followBand", m.followBand);
+            o->setProperty ("detectedSymbol", m.detectedSymbol);
+            o->setProperty ("currentStep", m.currentStep);
+            o->setProperty ("isSelf", m.instanceId == instanceId);
+            members.add (juce::var (o));
+        }
+        root->setProperty ("members", members);
+        return juce::var (root);
+    }
+
     juce::var RomplerAudioProcessor::buildUiState() const
     {
         auto* root = new juce::DynamicObject();
@@ -668,14 +926,22 @@ namespace romp
         root->setProperty ("browserIndex", browserIndex);
         root->setProperty ("numSamples", folderFiles.size());
         root->setProperty ("error", lastError);
+        root->setProperty ("autoMapInfo", autoMapInfo);
+        root->setProperty ("mono", synth.isMono());
         root->setProperty ("sustainMode", (int) apvts.getRawParameterValue ("sustainMode")->load());
         root->setProperty ("pitchMode", (int) apvts.getRawParameterValue ("pitchMode")->load());
         root->setProperty ("genMode", (int) apvts.getRawParameterValue ("genMode")->load());
 
         juce::Array<juce::var> fileNames;
 
+        // Relative path, not just the filename: a bank can contain the same
+        // sample name in several folders (e.g. multiple Vinyl Rhodes sets), and
+        // the browser must keep them distinguishable.
         for (const auto& f : folderFiles)
-            fileNames.add (f.getFileNameWithoutExtension());
+        {
+            auto rel = f.getRelativePathFrom (currentFolder);
+            fileNames.add (rel.upToLastOccurrenceOf (".", false, false));
+        }
 
         root->setProperty ("files", fileNames);
 
@@ -703,6 +969,9 @@ namespace romp
                 params->setProperty (ranged->paramID, ranged->getValue());
 
         root->setProperty ("params", juce::var (params));
+        root->setProperty ("chord", chordProgression.toVar());
+        publishBandState();
+        root->setProperty ("band", getBandStateVar());
 
         return juce::var (root);
     }
@@ -714,6 +983,13 @@ namespace romp
         auto state = apvts.copyState();
         state.setProperty ("folder", currentFolder.getFullPathName(), nullptr);
         state.setProperty ("browserIndex", browserIndex, nullptr);
+        if (auto chordJson = juce::JSON::toString (chordProgression.toVar()); chordJson.isNotEmpty())
+            state.setProperty ("chordState", chordJson, nullptr);
+        state.setProperty ("bandId", bandId, nullptr);
+        state.setProperty ("bandRole", bandRole, nullptr);
+        state.setProperty ("bandInstrument", bandInstrument, nullptr);
+        state.setProperty ("bandLeader", bandLeader, nullptr);
+        state.setProperty ("bandFollow", bandFollow, nullptr);
 
         if (auto xml = state.createXml())
             copyXmlToBinary (*xml, destData);
@@ -732,6 +1008,16 @@ namespace romp
             return;
 
         apvts.replaceState (state);
+
+        const auto chordJson = state.getProperty ("chordState").toString();
+        if (chordJson.isNotEmpty())
+            chordProgression.fromVar (juce::JSON::parse (chordJson));
+        bandId = state.getProperty ("bandId", bandId).toString();
+        bandRole = state.getProperty ("bandRole", bandRole).toString();
+        bandInstrument = state.getProperty ("bandInstrument", bandInstrument).toString();
+        bandLeader = (bool) state.getProperty ("bandLeader", bandLeader);
+        bandFollow = (bool) state.getProperty ("bandFollow", bandFollow);
+        publishBandState();
 
         const juce::File folder (state.getProperty ("folder").toString());
 

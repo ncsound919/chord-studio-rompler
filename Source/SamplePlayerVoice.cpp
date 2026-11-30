@@ -169,9 +169,35 @@ namespace romp
                                      crossfadeNorm * loopLen);
     }
 
-    SampleSourcePtr SamplePlayerVoice::pickSource()
+    SampleSourcePtr SamplePlayerVoice::pickSource (int note)
     {
-        if (pendingPool == nullptr || pendingPool->sources.empty() || genMode == GenMode::off)
+        if (pendingPool == nullptr)
+            return source;
+
+        // Auto-mapped set: the note selects the sample whose key zone contains
+        // it (or the nearest root at the edges).
+        if (pendingPool->autoMapped && ! pendingPool->zones.empty())
+        {
+            const auto& zones = pendingPool->zones;
+
+            for (const auto& z : zones)
+                if (note >= z.low && note <= z.high)
+                    return z.source;
+
+            const KeyZone* nearest = &zones.front();
+            int best = std::abs (note - nearest->root);
+
+            for (const auto& z : zones)
+            {
+                const int d = std::abs (note - z.root);
+
+                if (d < best) { best = d; nearest = &z; }
+            }
+
+            return nearest->source;
+        }
+
+        if (pendingPool->sources.empty() || genMode == GenMode::off)
             return source;
 
         const int count = (int) pendingPool->sources.size();
@@ -194,7 +220,7 @@ namespace romp
     {
         source = pendingSource != nullptr ? pendingSource->shared_from_this() : nullptr;
 
-        auto chosen = pickSource();
+        auto chosen = pickSource (midiNoteNumber);
 
         if (chosen == nullptr || chosen->numSamples() <= 0 || ! canPlaySound (sound))
         {
@@ -231,9 +257,11 @@ namespace romp
         auto scaledEnv = [this] (juce::ADSR::Parameters p)
         {
             const float t = juce::jlimit (0.85f, 1.15f, tolerance.envPct);
-            p.attack  = juce::jlimit (0.0f, 20.0f, p.attack * t);
+            // Always keep a short ramp: zero-ms attack/release on a one-shot
+            // clicks, especially on bass/lead where notes cut off hard.
+            p.attack  = juce::jlimit (0.002f, 20.0f, p.attack * t);
             p.decay   = juce::jlimit (0.0f, 20.0f, p.decay * t);
-            p.release = juce::jlimit (0.0f, 20.0f, p.release * t);
+            p.release = juce::jlimit (0.004f, 20.0f, p.release * t);
             return p;
         };
 

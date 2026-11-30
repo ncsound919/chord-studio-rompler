@@ -6,6 +6,7 @@
 #include "GrainCloud.h"
 #include "StretchStage.h"
 #include "RootNote.h"
+#include "SampleAnalysis.h"
 #include "AnalogCore.hpp"
 
 #include <algorithm>
@@ -175,6 +176,26 @@ int main()
         renderNote (v, out, 60); // C4 is one octave above the C3 root
         const double f = dominantFrequency (out, 0, 2048, 8192, sr);
         check (std::abs (f - 440.0) < 30.0, "root note: C3 sample at C4 renders ~440 Hz");
+    }
+
+    // 0b. Automatic root-note detection.
+    {
+        auto a3 = makeSine (220.0, sr, 1.0);
+        auto c4 = makeSine (261.6256, sr, 1.0);
+        auto e2 = makeSine (82.4069, sr, 1.0);
+
+        check (romp::detectRootNote (a3->buffer, sr) == 57, "analysis: 220 Hz -> A3");
+        check (romp::detectRootNote (c4->buffer, sr) == 60, "analysis: 261.6 Hz -> C4");
+        check (romp::detectRootNote (e2->buffer, sr) == 40, "analysis: 82.4 Hz -> E2");
+
+        // Noise must not be assigned a confident pitch.
+        juce::AudioBuffer<float> noise (1, (int) sr);
+        juce::Random rng (1234);
+
+        for (int i = 0; i < noise.getNumSamples(); ++i)
+            noise.setSample (0, i, rng.nextFloat() * 2.0f - 1.0f);
+
+        check (romp::detectRootNote (noise, sr) < 0, "analysis: white noise rejected");
     }
 
     // 1. Mipmap construction + band-limiting.

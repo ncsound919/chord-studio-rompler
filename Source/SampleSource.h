@@ -20,6 +20,7 @@ namespace romp
         juce::String name;
         juce::String sourcePath;
         int rootNote = 60;
+        bool rootExplicit = false; // true when the filename carried the note
 
         // Band-limited decimations of `buffer`: mipLevels[k-1] is decimated by
         // 2^k and lowpassed to half the bandwidth of the previous level. Level 0
@@ -44,9 +45,20 @@ namespace romp
     // Immutable snapshot of the decoded sample folder, used for generative
     // per-note variation. Published to voices the same way as an individual
     // SampleSource (atomic raw pointer, pinned on the message thread).
+    struct KeyZone
+    {
+        SampleSourcePtr source;
+        int low = 0;
+        int high = 127;
+        int root = 60;
+    };
+
     struct SamplePoolView : public std::enable_shared_from_this<SamplePoolView>
     {
         std::vector<SampleSourcePtr> sources;
+        // Non-empty when the folder was auto-analysed into a multisample map.
+        std::vector<KeyZone> zones;
+        bool autoMapped = false;
     };
 
     using SamplePoolPtr = std::shared_ptr<const SamplePoolView>;
